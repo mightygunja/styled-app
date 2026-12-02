@@ -23,6 +23,7 @@ import BackButton from '../components/BackButton';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { colors, fonts, radius, type as textType } from '../theme/designSystem';
+import { ratingPrompt } from '../services/ratingPrompt';
 
 const { width } = Dimensions.get('window');
 const ITEM_SIZE = (width - 60) / 3;
@@ -111,6 +112,8 @@ export default function SmartOutfitBuilderScreen() {
         occasion
       );
       setShowSuccess(true);
+      // An outfit built: counted toward the rating prompt (ratingPolicy.ts).
+      ratingPrompt.goodMoment();
     } catch (error) {
       console.error('Error saving outfit:', error);
       showToast('Failed to save outfit', 'error');

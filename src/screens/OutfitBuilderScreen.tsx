@@ -19,6 +19,7 @@ import { closetAPI, getCurrentUserId } from '../services/api';
 import { outfitsService } from '../services/firestore';
 import { ClosetItem, Season } from '../types';
 import { colors, fonts, radius } from '../theme/designSystem';
+import { ratingPrompt } from '../services/ratingPrompt';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RouteProps = RouteProp<RootStackParamList, 'OutfitBuilder'>;
@@ -288,6 +289,8 @@ export default function OutfitBuilderScreen() {
         selectedOccasion || undefined
       );
       setShowSuccess(true);
+      // An outfit built: counted toward the rating prompt (ratingPolicy.ts).
+      ratingPrompt.goodMoment();
     } catch (error) {
       console.error('Error saving outfit:', error);
       Alert.alert('Error', 'Failed to save outfit. Please try again.');

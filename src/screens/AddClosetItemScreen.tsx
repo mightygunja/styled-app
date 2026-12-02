@@ -23,6 +23,7 @@ import Button from '../components/Button';
 import { useWardrobeFocus } from '../hooks/useWardrobeFocus';
 import { categoryOffered } from '../services/departmentFit';
 import { colors, radius, fonts } from '../theme/designSystem';
+import { ratingPrompt } from '../services/ratingPrompt';
 
 const CATEGORIES = [
   { id: 'tops', label: 'Tops' },
@@ -102,6 +103,8 @@ export default function AddClosetItemScreen() {
       
       // Show success animation
       setShowSuccess(true);
+      // A piece added: counted toward the rating prompt (ratingPolicy.ts).
+      ratingPrompt.goodMoment();
     } catch (error) {
       console.error('Error saving item:', error);
       Alert.alert('Error', 'Failed to save item. Please try again.');

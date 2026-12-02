@@ -54,6 +54,7 @@ import { useProfileRevisionReload } from '../hooks/useProfileRevisionReload';
 import { useAuth } from '../contexts/AuthContext';
 import { colors, fonts, radius, type as textType } from '../theme/designSystem';
 import { useIsDesktopWeb } from '../theme/responsive';
+import { ratingPrompt } from '../services/ratingPrompt';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -220,6 +221,19 @@ export default function HomeScreen() {
       setSavingFocus(false);
     }
   };
+
+  // Home coming into view is the quiet moment the rating prompt waits for:
+  // the day is counted, and - only when the member has been around for days
+  // and several things have gone right - Apple's rating sheet is requested.
+  // A pause first, so it never lands on the arrival itself.
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(() => {
+        ratingPrompt.onHome();
+      }, 2500);
+      return () => clearTimeout(timer);
+    }, [])
+  );
 
   // Coming back from the survey modal: if a profile now exists, the offer has
   // been taken and the card should not still be sitting there. Checked only
@@ -559,6 +573,8 @@ export default function HomeScreen() {
         look.title
       );
       showToast('Look saved!', 'success');
+      // Something went right: counted toward the rating prompt (ratingPolicy.ts).
+      ratingPrompt.goodMoment();
     } catch (error) {
       console.error('Error saving look:', error);
       showToast('Failed to save look', 'error');
