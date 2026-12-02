@@ -13,6 +13,17 @@ import { fontAssets, colors } from './src/theme/designSystem';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+/**
+ * How long the launch picture (the mirror) stays up, at least. The owner's
+ * call (2026-12-02): it was gone in about a second - as soon as the fonts
+ * had loaded - and it is worth being seen. Counted from the moment the app
+ * starts, so a slow start is not made slower: if loading already took three
+ * seconds, the picture goes at once. Only a cold start shows it; coming back
+ * to the app from the background does not.
+ */
+export const SPLASH_MIN_MS = 3000;
+const launchedAt = Date.now();
+
 // Web layout lives in the navigators, not here: a full-bleed top nav bar on
 // desktop with per-surface content widths (see AppNavigator's screenLayout
 // frames and src/theme/responsive.ts) — a real web app, not a phone column.
@@ -21,9 +32,13 @@ export default function App() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
 
   useEffect(() => {
-    if (fontsLoaded || fontError) {
+    if (!fontsLoaded && !fontError) return;
+    // The web has no launch picture to hold, so nothing is waited for there.
+    const stillOwed = Platform.OS === 'web' ? 0 : Math.max(0, SPLASH_MIN_MS - (Date.now() - launchedAt));
+    const timer = setTimeout(() => {
       SplashScreen.hideAsync().catch(() => {});
-    }
+    }, stillOwed);
+    return () => clearTimeout(timer);
   }, [fontsLoaded, fontError]);
 
   // Impression counts buffer locally and flush on a threshold; without this a
