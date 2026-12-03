@@ -1,0 +1,76 @@
+# Keeps the public trend pages in step with the trend list, with nobody
+# at a keyboard. Added at the owner's request (2026-12-03).
+#
+# The trend list writes itself (functions/src/trendReport.ts checks every
+# morning and refreshes about weekly). The pages a search engine reads -
+# /trending and one page per trend at /trending/<slug> - are captured ahead of
+# time and committed (scripts/prerender), so without this they would only
+# change when someone ran the capture by hand.
+#
+# Once a day this loads the trend report from the live site, follows its link
+# to each trend's page, and captures them. If any page reads differently from
+# last time - a new trend, a retired one, a changed stage - the new snapshots
+# are committed and the site's normal deploy picks them up, sitemap included.
+# If nothing changed, nothing is committed and nothing is deployed.
+#
+# It builds nothing and needs no secrets: it reads the public site the way a
+# visitor's browser does. It only ever touches scripts/prerender/snapshots.
+# A run that fails changes nothing. To stop it: Actions tab > this workflow >
+# "Disable workflow", or delete this file.
+
+name: Refresh public trend pages
+
+on:
+  schedule:
+    # 13:30 UTC: after the 06:00 America/Chicago trend check, summer or winter.
+    - cron: '30 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-trend-pages
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Only the browser driver is needed, not the app's whole dependency
+      # tree: it is installed on its own and linked in where the script looks.
+      - name: Install the browser driver
+        run: |
+          version=$(node -p "require('./package.json').devDependencies['playwright-core']")
+          mkdir -p "$RUNNER_TEMP/driver"
+          cd "$RUNNER_TEMP/driver"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "playwright-core@$version"
+          ln -s "$RUNNER_TEMP/driver/node_modules" "$GITHUB_WORKSPACE/node_modules"
+
+      - name: Capture the trend pages from the live site
+        run: node scripts/prerender/snapshot.mjs --trends-only --live --keep-unchanged
+
+      - name: Commit what changed
+        run: |
+          git add -A scripts/prerender/snapshots
+          if git diff --cached --quiet; then
+            echo "The trend pages read the same as last time. Nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          # Committed under the name on the repository's latest commit, not a
+          # bot's: the site's host may refuse to deploy a commit from an
+          # author it does not know, and that would refresh nothing. The
+          # message says plainly that the commit is automatic.
+          name=$(git log -1 --format=%an)
+          email=$(git log -1 --format=%ae)
+          git -c user.name="$name" -c user.email="$email" commit -m "Public trend pages: follow the current trend list (automatic)"
+          git push
