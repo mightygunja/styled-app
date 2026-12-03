@@ -138,6 +138,7 @@ import LoginScreen from '../screens/LoginScreen';
 import SignupScreen from '../screens/SignupScreen';
 import { AboutScreen, PrivacyScreen, TermsScreen } from '../screens/PublicPagesScreens';
 import TrendsPublicScreen from '../screens/TrendsPublicScreen';
+import TrendPublicPageScreen from '../screens/TrendPublicPageScreen';
 import PressScreen from '../screens/PressScreen';
 import { GUIDES } from '../data/guides';
 import {
@@ -281,6 +282,8 @@ const PUBLIC_SCREENS: Array<{ name: string; component: React.ComponentType<any>;
   { name: 'Privacy', component: PrivacyScreen, title: 'Privacy' },
   { name: 'Terms', component: TermsScreen, title: 'Terms' },
   { name: 'Trending', component: TrendsPublicScreen, title: 'What’s in style now' },
+  // One page per trend on the current list; the screen sets its own title once the trend is known.
+  { name: 'TrendPage', component: TrendPublicPageScreen, title: 'The trend report' },
   { name: 'Press', component: PressScreen, title: 'Press' },
   { name: 'GuideCapsule', component: GuideCapsuleScreen, title: 'How to Build a Capsule Wardrobe' },
   { name: 'GuideNothingToWear', component: GuideNothingToWearScreen, title: 'Full Closet, Nothing to Wear? The Fix' },
@@ -343,6 +346,8 @@ const linking = {
       Terms: 'terms',
       // The public trend page; /trends stays the signed-in report.
       Trending: 'trending',
+      // One trend's own page (services/trendPage.ts gives each its address).
+      TrendPage: 'trending/:slug',
       Press: 'press',
       ...Object.fromEntries(GUIDES.map(g => [g.route, g.path])),
       Shop: 'shop',
@@ -498,6 +503,7 @@ const ROUTE_TITLES: Record<string, string> = {
   SmartSearch: 'Search',
   TrendInsights: 'Trends',
   Trending: 'What’s in style now',
+  TrendPage: 'The trend report',
   Press: 'Press',
   ClosetOrganization: 'Closet organization',
   Sustainability: 'Sustainability',
@@ -563,14 +569,19 @@ const ROUTE_SEO: Record<string, { path: string; description: string }> = {
 
 function syncSeoMeta() {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-  const routeName = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
+  const route = navigationRef.isReady() ? navigationRef.getCurrentRoute() : undefined;
+  const routeName = route?.name;
   const seo = routeName ? ROUTE_SEO[routeName] : undefined;
+  // A trend's own page: its address is its canonical. The description is
+  // the trend's, set by the screen once the trend has loaded.
+  const trendSlug = routeName === 'TrendPage' ? String((route?.params as any)?.slug || '') : '';
+  const ownPath = trendSlug ? `/trending/${encodeURIComponent(trendSlug)}` : undefined;
   const description = document.querySelector('meta[name="description"]');
   const ogDescription = document.querySelector('meta[property="og:description"]');
   const canonical = document.querySelector('link[rel="canonical"]');
   const ogUrl = document.querySelector('meta[property="og:url"]');
 
-  const url = `https://www.thirtythreetrends.com${seo?.path ?? '/'}`;
+  const url = `https://www.thirtythreetrends.com${ownPath ?? seo?.path ?? '/'}`;
   canonical?.setAttribute('href', url);
   ogUrl?.setAttribute('content', url);
   if (seo) {

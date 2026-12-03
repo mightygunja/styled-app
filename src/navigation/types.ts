@@ -115,6 +115,7 @@ export type RootStackParamList = {
   Privacy: undefined;
   Terms: undefined;
   Trending: undefined;
+  TrendPage: { slug: string };
   Press: undefined;
   GuideCapsule: undefined;
   GuideNothingToWear: undefined;

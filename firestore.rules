@@ -126,16 +126,26 @@ service cloud.firestore {
     // (admin SDK bypasses these rules); clients may read published entries
     // only - drafts belong to the editor until they sign off. Client queries
     // must therefore constrain status == 'published'.
+    //
+    // Published trends are readable WITHOUT an account (since 2026-12-02):
+    // the open-web trend report and each trend's own page (/trending and
+    // /trending/<slug>) show readers and search engines the same list a
+    // member sees. Before this they could only show the trends bundled with
+    // the app, so the public pages never changed while the list did. A
+    // published trend is editorial copy - there is nothing personal in it.
     match /trends/{trendId} {
-      allow read: if isAuthenticated() && resource.data.status == 'published';
+      allow read: if resource.data.status == 'published';
       allow write: if false;
     }
 
     // Editor decisions about the editorial seed trends that ship in the app
     // bundle (retired / restored). Every signed-in user reads them so the
     // client can drop a retired seed; only the admin functions write.
+    // Public for the same reason as /trends above: a retired built-in trend
+    // has to drop off the open-web pages too. Each entry is only a trend's
+    // name and whether it is current.
     match /trendSeedOverrides/{seedId} {
-      allow read: if isAuthenticated();
+      allow read: if true;
       allow write: if false;
     }
 

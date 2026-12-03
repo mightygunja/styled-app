@@ -12,7 +12,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,9 +27,13 @@ import SiteLink from '../components/SiteLink';
 import { useAuth } from '../contexts/AuthContext';
 import { getPublishedTrends } from '../services/trendService';
 import { piecesForTrend } from '../services/trendLooks';
+import { trendAddresses } from '../services/trendPage';
 import { FashionTrend } from '../models/fashionTrend';
 import { curatedCatalogNotice } from '../services/affiliateNetwork';
 import { colors, fonts, type as textType, spacing, radius } from '../theme/designSystem';
+
+/** A real <h1> on the web, so the page has a heading a crawler can read. */
+const PAGE_HEADING = Platform.OS === 'web' ? ({ role: 'heading', 'aria-level': 1 } as any) : {};
 
 /** Key pieces per trend looked up live, as on the signed-in trend page. */
 const PUBLIC_LIVE_PIECES = 2;
@@ -63,6 +67,11 @@ export default function TrendsPublicScreen() {
     [trends, focus]
   );
   const found = useLivePieces(Array.from(piecesByTrend.values()).flat(), focus);
+  // Each trend's own page (/trending/<slug>): the name below links to it.
+  const slugByTrend = React.useMemo(
+    () => new Map(trendAddresses(trends || []).map(entry => [entry.trend.id, entry.slug] as const)),
+    [trends]
+  );
 
   const notice = curatedCatalogNotice();
 
@@ -80,7 +89,7 @@ export default function TrendsPublicScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <BrandWordmark variant="header" />
         <Text style={styles.eyebrow}>THE TREND REPORT</Text>
-        <Text style={styles.title}>What’s in style right now</Text>
+        <Text {...PAGE_HEADING} style={styles.title}>What’s in style right now</Text>
         <Text style={styles.intro}>
           The trends our desk currently has moving, where each one is strongest, and the pieces that
           carry it. Signed in, the report goes further: which of these you already own, and how each
@@ -123,7 +132,9 @@ export default function TrendsPublicScreen() {
                   {STAGE_LABEL[trend.stage].toUpperCase()} · {trend.region.toUpperCase()}
                   {trend.regions && trend.regions.length > 0 ? ` · ${trend.regions.slice(0, 3).join(', ').toUpperCase()}` : ''}
                 </Text>
-                <Text style={styles.trendName}>{trend.name}</Text>
+                <SiteLink screen="TrendPage" params={{ slug: slugByTrend.get(trend.id) }} style={styles.trendName}>
+                  {trend.name}
+                </SiteLink>
                 <Text style={styles.summary}>{trend.summary}</Text>
                 {!!trend.stylingNote && <Text style={styles.stylingNote}>{trend.stylingNote}</Text>}
                 {!!trend.entryPiece && (
@@ -132,6 +143,9 @@ export default function TrendsPublicScreen() {
                     {trend.entryPiece}.
                   </Text>
                 )}
+                <SiteLink screen="TrendPage" params={{ slug: slugByTrend.get(trend.id) }} style={styles.trendLink}>
+                  How to wear it, and what to look for
+                </SiteLink>
                 <PublicPieces
                   eyebrow="PIECES THAT CARRY IT"
                   title=""
@@ -208,6 +222,7 @@ const styles = StyleSheet.create({
   stylingNote: { ...textType.body, fontSize: 14, lineHeight: 21, color: colors.inkMuted, marginTop: 8 },
   entry: { ...textType.body, fontSize: 14, lineHeight: 21, color: colors.ink, marginTop: 8 },
   entryLabel: { fontFamily: fonts.sansSemiBold, fontSize: 14, color: colors.ink },
+  trendLink: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.rust, marginTop: 10 },
   disclosure: { fontFamily: fonts.sans, fontSize: 11, lineHeight: 16, color: colors.inkFaint, marginTop: spacing.section },
   cta: {
     borderRadius: radius.md,

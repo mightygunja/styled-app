@@ -7,10 +7,13 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import SiteLink from './SiteLink';
 import { GUIDES } from '../data/guides';
 import { colors, fonts, type as textType, spacing } from '../theme/designSystem';
+
+/** The app's page on the App Store. The id is the app's own; the address works in every country. */
+export const APP_STORE_URL = 'https://apps.apple.com/app/id6795293412';
 
 export default function PublicFooter() {
   return (
@@ -37,6 +40,16 @@ export default function PublicFooter() {
         <Text style={styles.dot}>·</Text>
         <SiteLink screen="Terms" style={styles.legal}>TERMS</SiteLink>
       </View>
+      {/* On the web only: inside the app this would point at the app itself. */}
+      {Platform.OS === 'web' && (
+        <Text
+          {...({ href: APP_STORE_URL, hrefAttrs: { target: '_blank', rel: 'noopener' } } as any)}
+          accessibilityRole="link"
+          style={styles.link}
+        >
+          Get 33 Trends for iPhone on the App Store
+        </Text>
+      )}
       <Text style={styles.copy}>© 2026 33 Trends · support@thirtythreetrends.com</Text>
     </View>
   );
