@@ -26,6 +26,7 @@ import {
   whereLine,
   wordList,
 } from '../src/services/trendPage';
+import { trendsForPublic } from '../src/services/trendLooks';
 
 let checks = 0;
 let failures = 0;
@@ -70,6 +71,8 @@ check(SEED_TRENDS.every(t => lookForLines(t).length >= 2), 'every built-in trend
 console.log('# The page');
 const screen = read('src/screens/TrendPublicPageScreen.tsx');
 check(/getPublishedTrends\(\)/.test(screen) && /trendAtSlug\(trends, slug\)/.test(screen), 'the page shows the trend at its address from the same list members see');
+check(/setTrends\(trendsForPublic\(list\)\)/.test(screen) && /setTrends\(trendsForPublic\(list\)\)/.test(read('src/screens/TrendsPublicScreen.tsx')), 'a trend the app has no pieces to show gets no page and no place on the public report - the rule members\' lists follow');
+check(trendsForPublic(SEED_TRENDS).length === SEED_TRENDS.length && trendsForPublic([{ ...SEED_TRENDS[0], id: 'bare', name: 'Bare', keyGarments: ['zzqx'], keyAccessories: [], silhouettes: [], keyColors: [], pieces: [], seedPieces: [] }]).length === 0, 'every built-in trend has pieces to show; one with none is held back');
 check(/trendForFocus\(found, focus\)/.test(screen) && /piecesForTrend\(found, 'womens'/.test(screen) && /piecesForTrend\(found, 'mens'/.test(screen), "it is worded and illustrated per department, by the app's own rules");
 check(/This trend has moved on/.test(screen) && /robots\?\.setAttribute\('content', 'noindex, follow'\)/.test(screen) && /robots\?\.setAttribute\('content', before\)/.test(screen), 'a trend that has left the list says so and asks search engines not to keep the page - and only that page');
 check(/navigation\.setOptions\(\{ title \}\)/.test(screen) && /usePageMeta\(found \? trendPageDescription\(found\) : null/.test(screen), "the title and description a search result shows are the trend's own");

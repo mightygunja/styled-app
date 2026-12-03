@@ -28,7 +28,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getPublishedTrends } from '../services/trendService';
 import { trendAnchors } from '../services/trendSeeds';
 import { composeLiveRail, mergeRail } from '../services/trendLiveRail';
-import { piecesForTrend, trendForFocus } from '../services/trendLooks';
+import { piecesForTrend, trendForFocus, trendsForPublic } from '../services/trendLooks';
 import {
   lookForLines,
   stageLine,
@@ -88,7 +88,9 @@ export default function TrendPublicPageScreen() {
   useEffect(() => {
     let cancelled = false;
     getPublishedTrends()
-      .then(list => { if (!cancelled) setTrends(list); })
+      // The same trends the public report lists: a trend with no pieces to
+      // show has no page, exactly as it has no place on a member's list.
+      .then(list => { if (!cancelled) setTrends(trendsForPublic(list)); })
       .catch(() => { if (!cancelled) setTrends([]); });
     return () => { cancelled = true; };
   }, []);

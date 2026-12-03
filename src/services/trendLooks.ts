@@ -247,6 +247,16 @@ export function trendIllustrated(trend: FashionTrend, focus: WardrobeFocus, opti
 }
 
 /**
+ * The trends the open-web pages show (/trending and each trend's own page):
+ * the same rule as everywhere else - a trend with nothing to show is shown
+ * to no one - judged for a reader who has not said which department they
+ * shop, so a trend counts when either department can illustrate it.
+ */
+export function trendsForPublic(trends: FashionTrend[]): FashionTrend[] {
+  return trends.filter(trend => trendIllustrated(trend, 'womens') || trendIllustrated(trend, 'mens'));
+}
+
+/**
  * Prose with every sentence that names the other department's garments
  * removed. Sentences are kept whole - nothing is rewritten - so what is left
  * always reads as it was written.

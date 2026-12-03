@@ -26,7 +26,7 @@ import PublicFooter from '../components/PublicFooter';
 import SiteLink from '../components/SiteLink';
 import { useAuth } from '../contexts/AuthContext';
 import { getPublishedTrends } from '../services/trendService';
-import { piecesForTrend } from '../services/trendLooks';
+import { piecesForTrend, trendsForPublic } from '../services/trendLooks';
 import { trendAddresses } from '../services/trendPage';
 import { FashionTrend } from '../models/fashionTrend';
 import { curatedCatalogNotice } from '../services/affiliateNetwork';
@@ -54,7 +54,8 @@ export default function TrendsPublicScreen() {
   useEffect(() => {
     let cancelled = false;
     getPublishedTrends()
-      .then(list => { if (!cancelled) setTrends(list); })
+      // Only trends the app has pieces to show: the rule members' lists follow too.
+      .then(list => { if (!cancelled) setTrends(trendsForPublic(list)); })
       .catch(() => { if (!cancelled) setTrends([]); });
     return () => { cancelled = true; };
   }, []);
