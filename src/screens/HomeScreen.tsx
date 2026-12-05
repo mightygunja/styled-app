@@ -43,7 +43,7 @@ import { getPublishedTrends } from '../services/trendService';
 import { FashionTrend, itemMatchesTrend } from '../models/fashionTrend';
 import { shopperSignals } from '../services/shopperSignals';
 import TrendRemixCard from '../components/TrendRemixCard';
-import { TourTarget, tourRef } from '../tour/Tour';
+import { TourTarget, tourRef, tourSignal } from '../tour/Tour';
 import Toast from '../components/Toast';
 import Chip from '../components/Chip';
 import Button from '../components/Button';
@@ -541,6 +541,8 @@ export default function HomeScreen() {
   // load, so this is a lookup and a setState.
   const handleOccasionPress = (value: OccasionType) => {
     setOccasion(value);
+    // The first-run guide's "what is today?" step ends here (no-op otherwise).
+    tourSignal('home.occasion');
     if (!poolsRef.current) {
       // Tapped mid-initial-load; the full load will paint the right tab.
       return;

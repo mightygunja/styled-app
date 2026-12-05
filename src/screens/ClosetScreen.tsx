@@ -317,7 +317,7 @@ export default function ClosetScreen() {
             </View>
             )
           }
-          renderItem={({ item }: { item: ClosetItem }) => {
+          renderItem={({ item, index }: { item: ClosetItem; index: number }) => {
             if (isGridSpacer(item)) return <View style={{ width: gridItemWidth(gridColumns) }} />;
             // Only once it has actually been worn - a never-worn piece has no per-wear cost.
             const costPerWear = item.price && item.wornCount > 0
@@ -325,6 +325,8 @@ export default function ClosetScreen() {
               : undefined;
             return (
               <TouchableOpacity
+                // The first piece is what the first-run guide points at once it has been added.
+                ref={index === 0 ? tourRef('closet.first') : undefined}
                 style={[styles.gridItem, { width: gridItemWidth(gridColumns) }]}
                 onPress={() =>handleItemPress(item)}
                 activeOpacity={0.85}

@@ -110,7 +110,9 @@ export default function SettingsScreen() {
             <Text style={styles.rowAction}>Start →</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.sectionNote}>A one-minute walk through the main parts of the app.</Text>
+        <Text style={styles.sectionNote}>
+          About two minutes. It points, you tap: today's look, adding a piece, your stylist and the trend report.
+        </Text>
       </ScrollView>
       <Toast visible={toast.visible} message={toast.message} type={toast.type} onHide={hideToast} />
     </SafeAreaView>

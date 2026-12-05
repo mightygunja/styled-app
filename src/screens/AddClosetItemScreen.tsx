@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -24,6 +24,7 @@ import { useWardrobeFocus } from '../hooks/useWardrobeFocus';
 import { categoryOffered } from '../services/departmentFit';
 import { colors, radius, fonts } from '../theme/designSystem';
 import { ratingPrompt } from '../services/ratingPrompt';
+import { TourOverlay, TourTarget, tourRef, tourSignal } from '../tour/Tour';
 
 const CATEGORIES = [
   { id: 'tops', label: 'Tops' },
@@ -65,7 +66,13 @@ export default function AddClosetItemScreen() {
 
   const handlePhotoSelected = (uri: string) => {
     setImageUri(uri);
+    // The first-run guide's "take its picture" step ends here (no-op otherwise).
+    tourSignal('add.photo');
   };
+
+  // Leaving this screen without saving takes the guide back to "+ ADD". After
+  // a save the guide has already moved on, so this is then ignored.
+  useEffect(() => () => tourSignal('add.closed'), []);
 
   const handleSave = async () => {
     if (!imageUri) {
@@ -161,6 +168,7 @@ export default function AddClosetItemScreen() {
             </View>
           ) : (
             <TouchableOpacity 
+              ref={tourRef('add.photo')}
               style={styles.imagePlaceholder}
               onPress={() =>setShowPhotoModal(true)}
               activeOpacity={0.8}
@@ -274,6 +282,8 @@ export default function AddClosetItemScreen() {
         {!imageUri && (
           <Text style={styles.footerHint}>Add a photo first — everything else is optional.</Text>
         )}
+        {/* One block the first-run guide can put a ring around; it adds no spacing. */}
+        <TourTarget id="add.save">
         <Button
           title={uploading ? 'Saving…' : 'Save to closet'}
           variant="primary"
@@ -283,6 +293,7 @@ export default function AddClosetItemScreen() {
           disabled={!imageUri}
           onPress={handleSave}
         />
+        </TourTarget>
       </View>
       </KeyboardAvoidingView>
       
@@ -298,8 +309,14 @@ export default function AddClosetItemScreen() {
         onComplete={() => {
           setShowSuccess(false);
           navigation.goBack();
+          // The piece is saved and the closet is back in front: the guide moves on.
+          tourSignal('add.saved');
         }}
       />
+      {/* This screen is presented over everything, so the guide's overlay at
+          the app root sits underneath it: the steps that happen here are
+          drawn by this copy instead. */}
+      <TourOverlay host="AddClosetItem" />
     </SafeAreaView>
   );
 }

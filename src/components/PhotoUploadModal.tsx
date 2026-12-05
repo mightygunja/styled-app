@@ -414,6 +414,12 @@ const styles = StyleSheet.create({
   modalContent: {
     // No width, no margins, no radius - the parent supplies all three.
     width: '100%',
+    // The parent also caps the height (80% of the screen). Without these the
+    // content ignored that cap: on a short, wide window the preview alone is
+    // taller than the dialog, the scroll area never shrank, and "Use photo"
+    // was pushed off the bottom of the screen where nothing could reach it.
+    flexShrink: 1,
+    minHeight: 0,
   },
   header: {
     flexDirection: 'row',

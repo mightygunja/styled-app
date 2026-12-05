@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View, ActivityIndicator, Platform } from 'react-native';
-import { TourNavigator, TourOverlay, TourProvider } from '../tour/Tour';
+import { TourNavigator, TourOverlay, TourProvider, tourSignal } from '../tour/Tour';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -426,8 +426,12 @@ const navigationRef = createNavigationContainerRef();
 const tourNavigator: TourNavigator = {
   isReady: () => navigationRef.isReady(),
   routeNames: () => (navigationRef.isReady() ? ((navigationRef.getRootState() as any)?.routeNames ?? []) : []),
+  currentRoute: () => (navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined),
   navigate: (name, params) => {
-    if (navigationRef.isReady()) (navigationRef as any).navigate(name, params);
+    // pop: go BACK to the screen when it is already underneath (the tabs,
+    // from Settings or the add-a-piece sheet). Without it this navigation
+    // version stacks a second copy of the tabs on top instead.
+    if (navigationRef.isReady()) (navigationRef as any).navigate(name, params, { pop: true });
   },
 };
 
@@ -590,6 +594,17 @@ function syncSeoMeta() {
   }
 }
 
+/**
+ * Runs whenever the screen in front changes: keeps the page's SEO tags right
+ * on the web, and tells the first-run guide which screen is now showing
+ * (a guide step such as "tap Closet" ends when Closet really is in front).
+ */
+function onNavigationChange() {
+  syncSeoMeta();
+  const name = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
+  if (name) tourSignal(`at:${name}`);
+}
+
 export default function AppNavigator() {
   const { user, loading, isNewUser } = useAuth();
 
@@ -627,8 +642,8 @@ export default function AppNavigator() {
     <NavigationContainer
       ref={navigationRef}
       linking={linking}
-      onReady={syncSeoMeta}
-      onStateChange={syncSeoMeta}
+      onReady={onNavigationChange}
+      onStateChange={onNavigationChange}
       // Any goBack() with nothing beneath it - a hand-rolled header Cancel,
       // a "done, go back" after saving, a screen cold-loaded by URL - lands
       // on Home instead of silently doing nothing. BackButton handles its

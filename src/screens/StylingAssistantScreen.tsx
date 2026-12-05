@@ -26,6 +26,7 @@ import { profileInviteDue, ProfileKnowledge } from '../services/profilePrompts';
 import { Item } from '../types';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
+import { TourTarget, tourSignal } from '../tour/Tour';
 import { useProfileRevisionReload } from '../hooks/useProfileRevisionReload';
 import { colors, radius, fonts, type as textType } from '../theme/designSystem';
 
@@ -191,6 +192,8 @@ export default function StylingAssistantScreen() {
     const messageText = text || inputText.trim();
     if (!messageText) return;
     setInputText('');
+    // The first-run guide's "ask it something" step ends here (no-op otherwise).
+    tourSignal('chat.asked');
     doSend(messageText);
   };
 
@@ -469,6 +472,9 @@ export default function StylingAssistantScreen() {
           )}
         </ScrollView>
 
+        {/* One block the first-run guide can put a ring around - the ready-made
+            questions and the box to type one in. It adds no spacing. */}
+        <TourTarget id="chat.ask">
         {/* Quick Suggestions */}
         {messages.length <= 1 && quickSuggestions.length > 0 && (
           <ScrollView
@@ -509,6 +515,7 @@ export default function StylingAssistantScreen() {
             <Text style={styles.sendButtonText}>Send</Text>
           </TouchableOpacity>
         </View>
+        </TourTarget>
       </KeyboardAvoidingView>
 
       <Toast
