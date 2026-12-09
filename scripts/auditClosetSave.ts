@@ -127,6 +127,40 @@ check(/setProblem\('Add a photo first[^']*'\)/.test(screenCode), 'Save with no p
 check(/<Pressable\s+ref=\{tourRef\('add\.photo'\)\}\s+style=\{\(\{ pressed \}\) => \[styles\.imagePlaceholder, pressed && styles\.imagePlaceholderPressed\]\}/.test(screenCode), 'the photo box changes under the finger (and the guide can still light it)');
 check(/setUploading\(false\);\s+setStage\(null\);/.test(screenCode), 'a failed save leaves the button usable again, with the photo and choices intact');
 
+// ---- 4. Every other photo picker ----
+// Three more screens asked for the same needless permission before opening
+// the library. They now share one helper that holds the two rules.
+console.log('# Other photo pickers');
+const helper = code(read('src/utils/photoLibrary.ts'));
+check(!/Permissions?Async/.test(helper), 'the shared library helper asks for no permission');
+check(!/\bawait\b/.test(helper) && !/async function/.test(helper), 'the helper awaits nothing before the picker is launched');
+check(/now - lastOpened < 1000\) return Promise\.resolve\(\{ canceled: true, assets: null \}\);/.test(helper), 'a second tap within a second opens nothing (a time window, never a busy flag that a cancelled chooser could leave set)');
+check(/return ImagePicker\.launchImageLibraryAsync\(options\);/.test(helper), 'the helper opens the system picker with the options it was given');
+
+for (const name of ['BeforeAfterPhotosScreen', 'CreatePostScreen', 'EditProfileScreen']) {
+  const source = code(read(`src/screens/${name}.tsx`));
+  check(!/requestMediaLibraryPermissionsAsync/.test(source), `${name}: no permission is asked for before the library opens`);
+  check(!/ImagePicker\./.test(source) && /openPhotoLibrary\(/.test(source), `${name}: the library is opened through the shared helper`);
+  const start = source.search(/const (pickImage|pickImages|handleChangePhoto) = async/);
+  const body = start < 0 ? '' : source.slice(start, start + 1200);
+  check(start >= 0 && body.indexOf('await') === body.indexOf('await openPhotoLibrary('), `${name}: opening the picker is the first thing awaited after the tap`);
+}
+
+// No screen may bring the pattern back: the camera, in the app only, is the
+// one place a picker permission is still asked for.
+const walk = (dir: string): string[] =>
+  fs.readdirSync(path.join(__dirname, '..', dir), { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? walk(`${dir}/${entry.name}`) : /\.tsx?$/.test(entry.name) ? [`${dir}/${entry.name}`] : []
+  );
+const sources = walk('src');
+const askLibrary = sources.filter(file => /requestMediaLibraryPermissionsAsync/.test(code(read(file))));
+check(askLibrary.length === 0, `nowhere in the app asks for photo-library permission (${askLibrary.join(', ') || 'none'})`);
+const launchers = sources.filter(file => /ImagePicker\.launch(ImageLibrary|Camera)Async/.test(code(read(file))));
+check(
+  launchers.every(file => ['src/components/PhotoUploadModal.tsx', 'src/utils/photoLibrary.ts'].includes(file)),
+  `pickers are launched only from the closet's photo dialog and the shared helper (${launchers.join(', ')})`
+);
+
 console.log(`\n${checks} checks.`);
 if (failures) {
   console.log(`${failures} failure(s).`);

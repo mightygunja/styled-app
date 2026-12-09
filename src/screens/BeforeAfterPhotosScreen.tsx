@@ -8,14 +8,13 @@ import {
   Image,
   ActivityIndicator,
   Dimensions,
-  Alert,
   Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import * as ImagePicker from 'expo-image-picker';
+import { openPhotoLibrary } from '../utils/photoLibrary';
 import { RootStackParamList } from '../navigation/types';
 import { beforeAfterService, BeforeAfterPhoto, PhotoPair } from '../services/beforeAfterService';
 import Toast from '../components/Toast';
@@ -88,15 +87,10 @@ export default function BeforeAfterPhotosScreen() {
 
   const pickImage = async (type: 'before' | 'after') => {
     try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      
-      if (status !== 'granted') {
-        Alert.alert('Permission needed', 'Please grant photo library access');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      // Straight from the tap, with nothing awaited first and no permission
+      // asked: see utils/photoLibrary.
+      const result = await openPhotoLibrary({
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [3, 4],
         quality: 0.8,

@@ -8,7 +8,6 @@ import {
   TextInput,
   Image,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -16,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import BackButton from '../components/BackButton';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import * as ImagePicker from 'expo-image-picker';
+import { openPhotoLibrary } from '../utils/photoLibrary';
 import { readImageAsBase64 } from '../utils/imageData';
 import { RootStackParamList } from '../navigation/types';
 import { socialFeedService, PostType } from '../services/socialFeedService';
@@ -54,14 +53,9 @@ export default function CreatePostScreen() {
 
   const pickImages = async () => {
     try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      
-      if (status !== 'granted') {
-        Alert.alert('Permission needed', 'Please grant photo library access');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
+      // Straight from the tap, with nothing awaited first and no permission
+      // asked: see utils/photoLibrary.
+      const result = await openPhotoLibrary({
         mediaTypes: ['images'],
         allowsMultipleSelection: true,
         quality: 0.8,
@@ -69,7 +63,9 @@ export default function CreatePostScreen() {
 
       if (!result.canceled && result.assets) {
         const newImages = result.assets.map(asset =>asset.uri);
-        setImages([...images, ...newImages].slice(0, 10));
+        // From the current list, not the one this tap started with: the
+        // picker can stay open a long time.
+        setImages(current => [...current, ...newImages].slice(0, 10));
       }
     } catch (error) {
       console.error('Error picking images:', error);

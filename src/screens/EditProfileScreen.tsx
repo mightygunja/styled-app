@@ -8,12 +8,11 @@ import {
   TextInput,
   Image,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import * as ImagePicker from 'expo-image-picker';
+import { openPhotoLibrary } from '../utils/photoLibrary';
 import { updateProfile as updateAuthProfile } from 'firebase/auth';
 import { auth } from '../config/firebase';
 import { readImageAsBase64 } from '../utils/imageData';
@@ -100,18 +99,22 @@ export default function EditProfileScreen() {
   };
 
   const handleChangePhoto = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please grant photo library access');
+    // Straight from the tap, with nothing awaited first and no permission
+    // asked: see utils/photoLibrary.
+    let result;
+    try {
+      result = await openPhotoLibrary({
+        mediaTypes: ['images'],
+        quality: 0.8,
+        allowsEditing: true,
+        aspect: [1, 1],
+      });
+    } catch (error) {
+      // Used to be an unhandled rejection: the tap simply did nothing.
+      console.error('Error opening the photo library:', error);
+      showToast('Could not open your photos', 'error');
       return;
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.8,
-      allowsEditing: true,
-      aspect: [1, 1],
-    });
 
     if (!result.canceled && result.assets[0]) {
       try {
