@@ -18,6 +18,8 @@ import { useNavigation } from '@react-navigation/native';
 import { getCurrentUserId, closetAPI } from '../services/api';
 import { ClosetSaveError, ClosetSaveStage, ClosetPhotoPrep } from '../services/firebaseApi';
 import PhotoUploadModal from '../components/PhotoUploadModal';
+import ClosetBatchGrid from '../components/ClosetBatchGrid';
+import { useClosetBatch } from '../hooks/useClosetBatch';
 import SuccessAnimation from '../components/SuccessAnimation';
 import Button from '../components/Button';
 import { useWardrobeFocus } from '../hooks/useWardrobeFocus';
@@ -66,6 +68,16 @@ export default function AddClosetItemScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('Item added to closet');
+
+  // Several pieces at once: every photo chosen or taken is a tile, each is
+  // uploaded and tagged on its own, and one Save writes them all. With one
+  // photo the screen is the single-piece form it has always been.
+  const batch = useClosetBatch();
+  const batchMode = batch.tiles.length > 0;
+  const [selectedTile, setSelectedTile] = useState<string | null>(null);
+  const offeredCategories = CATEGORIES.filter(cat => categoryOffered(cat.id, wardrobeFocus));
+  const busy = uploading || batch.saving;
 
   // The upload and the tagging start when the photo is chosen, not when Save
   // is tapped: they take several seconds and need nothing from the form, so
@@ -79,7 +91,27 @@ export default function AddClosetItemScreen() {
     return next;
   };
 
+  const handlePhotosSelected = (uris: string[]) => {
+    // A single photo already on the form gives way to the batch.
+    prep.current?.discard();
+    prep.current = null;
+    setImageUri(null);
+    const leftOut = batch.add(uris);
+    setProblem(
+      leftOut
+        ? `That is the most that can be added in one go: the last ${leftOut} ${leftOut === 1 ? 'photo was' : 'photos were'} left out.`
+        : null
+    );
+    // The first-run guide's "take its picture" step ends here (no-op otherwise).
+    tourSignal('add.photo');
+  };
+
   const handlePhotoSelected = (uri: string) => {
+    // "Add more" inside a batch: one more tile.
+    if (batchMode) {
+      handlePhotosSelected([uri]);
+      return;
+    }
     setImageUri(uri);
     setProblem(null);
     startPrep(uri);
@@ -95,7 +127,31 @@ export default function AddClosetItemScreen() {
   // out (one that was saved is kept: the save holds it).
   useEffect(() => () => prep.current?.discard(), []);
 
+  const saveBatch = async () => {
+    if (batch.saving) return;
+    setProblem(null);
+    setSelectedTile(null);
+    const result = await batch.save();
+    // Pieces added: counted toward the rating prompt (ratingPolicy.ts).
+    if (result.saved) ratingPrompt.goodMoment();
+    if (!result.left) {
+      setSuccessMessage(result.total === 1 ? 'Item added to closet' : `${result.total} pieces added to closet`);
+      setShowSuccess(true);
+      return;
+    }
+    const need = result.left === 1 ? 'photo still needs' : 'photos still need';
+    setProblem(
+      result.saved
+        ? `${result.saved} added. The marked ${need} a look, then tap Save again.`
+        : `The marked ${need} a look, then tap Save again.`
+    );
+  };
+
   const handleSave = async () => {
+    if (batchMode) {
+      await saveBatch();
+      return;
+    }
     if (uploading) return;
     if (!imageUri) {
       setProblem('Add a photo first: tap the box above.');
@@ -170,15 +226,15 @@ export default function AddClosetItemScreen() {
         >
           <Text style={styles.cancelButton}>Cancel</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Add Item</Text>
+        <Text style={styles.title}>{batchMode ? 'Add Items' : 'Add Item'}</Text>
         <TouchableOpacity
           onPress={handleSave}
-          disabled={uploading}
+          disabled={busy}
           accessibilityRole="button"
           accessibilityLabel="Save this item"
         >
-          <Text style={[styles.saveButton, uploading && styles.saveButtonDisabled]}>
-            {uploading ? 'Saving...' : 'Save'}
+          <Text style={[styles.saveButton, busy && styles.saveButtonDisabled]}>
+            {busy ? 'Saving...' : 'Save'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -193,6 +249,29 @@ export default function AddClosetItemScreen() {
         keyboardShouldPersistTaps="handled"
       >
 
+        {batchMode ? (
+          <View style={styles.batchSection}>
+          <ClosetBatchGrid
+            tiles={batch.tiles}
+            selectedId={selectedTile}
+            onSelect={setSelectedTile}
+            onRemove={id => {
+              if (id === selectedTile) setSelectedTile(null);
+              // What the footer said about "the marked photos" may no longer hold.
+              setProblem(null);
+              batch.remove(id);
+            }}
+            onAddMore={() => setShowPhotoModal(true)}
+            onCategory={(id, chosen) => {
+              setProblem(null);
+              batch.setCategory(id, chosen);
+            }}
+            categories={offeredCategories}
+            busy={batch.saving}
+          />
+          </View>
+        ) : (
+          <>
         {/* Image Section */}
         <View style={styles.imageSection}>
           {imageUri ? (
@@ -307,6 +386,8 @@ export default function AddClosetItemScreen() {
             placeholderTextColor={colors.inkFaint}
           />
         </View>
+          </>
+        )}
 
       </ScrollView>
 
@@ -323,18 +404,24 @@ export default function AddClosetItemScreen() {
           <Text style={styles.footerStatus} accessibilityLiveRegion="polite">
             {STAGE_LINES[stage ?? 'reading']}
           </Text>
+        ) : batch.saving ? (
+          <Text style={styles.footerStatus} accessibilityLiveRegion="polite">
+            {`Adding your pieces… ${batch.progress?.done ?? 0} of ${batch.progress?.total ?? batch.tiles.length}`}
+          </Text>
+        ) : batchMode ? (
+          <Text style={styles.footerHint}>{batchHint(batch.tiles)}</Text>
         ) : !imageUri ? (
           <Text style={styles.footerHint}>Add a photo first — everything else is optional.</Text>
         ) : null}
         {/* One block the first-run guide can put a ring around; it adds no spacing. */}
         <TourTarget id="add.save">
         <Button
-          title={uploading ? 'Saving…' : 'Save to closet'}
+          title={busy ? 'Saving…' : batchMode ? `Save ${batch.tiles.length} to closet` : 'Save to closet'}
           variant="primary"
           size="large"
           fullWidth
-          loading={uploading}
-          disabled={!imageUri}
+          loading={busy}
+          disabled={!imageUri && !batchMode}
           onPress={handleSave}
         />
         </TourTarget>
@@ -345,11 +432,13 @@ export default function AddClosetItemScreen() {
         visible={showPhotoModal}
         onClose={() =>setShowPhotoModal(false)}
         onPhotoSelected={handlePhotoSelected}
+        multiple
+        onPhotosSelected={handlePhotosSelected}
       />
 
       <SuccessAnimation
         visible={showSuccess}
-        message="Item added to closet"
+        message={successMessage}
         // Long enough to register; the piece is already saved, so every
         // extra moment here is the member waiting for nothing.
         duration={1000}
@@ -400,6 +489,9 @@ const styles = StyleSheet.create({
     color: colors.rust,
   },
   scrollContent: { paddingBottom: 24 },
+  batchSection: {
+    padding: 20,
+  },
   footer: {
     paddingHorizontal: 20,
     paddingTop: 12,
@@ -579,6 +671,15 @@ const styles = StyleSheet.create({
 });
 
 type SaveStage = ClosetSaveStage;
+
+/** What the footer says under a batch before Save is tapped. */
+function batchHint(tiles: Array<{ state: string }>): string {
+  const waiting = tiles.filter(tile => tile.state === 'working').length;
+  const marked = tiles.filter(tile => ['needs-category', 'upload-failed', 'save-failed'].includes(tile.state)).length;
+  if (marked) return marked === 1 ? 'One photo needs a look: tap it.' : `${marked} photos need a look: tap them.`;
+  if (waiting) return `Getting ${waiting === 1 ? 'the last one' : `${waiting} of them`} ready - you can tap Save now.`;
+  return 'All set. One tap saves them all.';
+}
 
 /** What the footer says at each step of a save. */
 const STAGE_LINES: Record<SaveStage, string> = {

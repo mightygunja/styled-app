@@ -16,11 +16,20 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, FlipType, SaveFormat } from 'expo-image-manipulator';
 import AnimatedModal from './AnimatedModal';
 import { colors, fonts, radius } from '../theme/designSystem';
+import { fitForCloset, CLOSET_BATCH_MAX } from '../utils/closetPhoto';
 
 interface PhotoUploadModalProps {
   visible: boolean;
   onClose: () => void;
   onPhotoSelected: (uri: string) => void;
+  /**
+   * Several photos in one go: the library lets more than one be chosen, and
+   * after a camera shot there is a "Take another". Off unless asked for -
+   * most screens that use this dialog want exactly one photo.
+   */
+  multiple?: boolean;
+  /** Called instead of onPhotoSelected when more than one photo comes back. */
+  onPhotosSelected?: (uris: string[]) => void;
 }
 
 /**
@@ -48,24 +57,6 @@ const ADJUSTMENTS: Array<{ id: Adjustment; label: string }> = [
   { id: 'flip', label: 'Mirror' },
 ];
 
-/**
- * Width kept on save. 1200 is past what a phone shows the piece at and what
- * the tagging model looks at; the 1600 used before made every upload about
- * twice the size for nothing anyone could see, and the upload is the part
- * of a save that a slow connection stretches.
- */
-const MAX_WIDTH = 1200;
-
-function imageSize(uri: string): Promise<{ width: number; height: number } | null> {
-  return new Promise(resolve => {
-    Image.getSize(
-      uri,
-      (width, height) => resolve({ width, height }),
-      () => resolve(null)
-    );
-  });
-}
-
 const GUIDANCE_TIPS = [
   'Natural light, or the colour will read wrong',
   'Centre the item and keep the camera level',
@@ -77,12 +68,19 @@ export default function PhotoUploadModal({
   visible,
   onClose,
   onPhotoSelected,
+  multiple = false,
+  onPhotosSelected,
 }: PhotoUploadModalProps) {
   const [step, setStep] = useState<'choose' | 'edit'>('choose');
   const [imageUri, setImageUri] = useState<string | null>(null);
   // The untouched pick, so Reset can undo every adjustment.
   const [originalUri, setOriginalUri] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  // Photos already taken or chosen in this visit to the dialog and kept,
+  // while another is added (only when `multiple`).
+  const [kept, setKept] = useState<string[]>([]);
+  // Where the photo on screen came from, so "another" opens the same thing.
+  const [source, setSource] = useState<'camera' | 'library'>('library');
   // Why the last tap on Take photo / Choose from library produced nothing.
   // iOS never re-prompts after one denial, so a silent return left both
   // buttons permanently dead with no route to Settings.
@@ -102,6 +100,7 @@ export default function PhotoUploadModal({
         setStep('choose');
         setImageUri(null);
         setOriginalUri(null);
+        setKept([]);
         setAccessProblem(null);
       }, 300);
     }
@@ -144,27 +143,50 @@ export default function PhotoUploadModal({
    * result of a tap: anything awaited first (Safari is strictest) and the
    * tap no longer counts, so nothing opened at all.
    */
-  const pickFromLibrary = async () => {
+  const pickFromLibrary = async (keepCurrent = false) => {
+    // "Choose another": the photo on screen is kept, but only once the
+    // picker has really returned one - cancelling changes nothing.
+    const previous = keepCurrent ? imageUri : null;
     try {
       setAccessProblem(null);
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [3, 4],
-        quality: 0.8,
-      });
+      const result = await ImagePicker.launchImageLibraryAsync(
+        multiple
+          ? {
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              // The system's own multi-select. It cannot be combined with
+              // the crop step, which a batch has no use for anyway.
+              allowsMultipleSelection: true,
+              selectionLimit: CLOSET_BATCH_MAX,
+              quality: 0.8,
+            }
+          : {
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              allowsEditing: true,
+              aspect: [3, 4],
+              quality: 0.8,
+            }
+      );
 
-      if (!result.canceled && result.assets[0]) {
-        setImageUri(result.assets[0].uri);
-        setOriginalUri(result.assets[0].uri);
-        setStep('edit');
+      if (result.canceled || !result.assets[0]) return;
+      const picked = result.assets.map(asset => asset.uri);
+      const before = previous ? [...kept, previous] : kept;
+      // Several chosen at once: nothing to confirm one by one.
+      if (picked.length > 1) {
+        finish([...before, ...picked]);
+        return;
       }
+      setKept(before);
+      setSource('library');
+      setImageUri(picked[0]);
+      setOriginalUri(picked[0]);
+      setStep('edit');
     } catch (error) {
       reportPickerError(error);
     }
   };
 
-  const takePhoto = async () => {
+  const takePhoto = async (keepCurrent = false) => {
+    const previous = keepCurrent ? imageUri : null;
     try {
       setAccessProblem(null);
       // The camera does need permission in the app. In a browser it is the
@@ -186,6 +208,8 @@ export default function PhotoUploadModal({
       });
 
       if (!result.canceled && result.assets[0]) {
+        if (previous) setKept(list => [...list, previous]);
+        setSource('camera');
         setImageUri(result.assets[0].uri);
         setOriginalUri(result.assets[0].uri);
         setStep('edit');
@@ -227,32 +251,29 @@ export default function PhotoUploadModal({
   };
 
   /**
-   * Hands the photo back, downsized when it is larger than the closet ever
-   * displays. Never upscales, and falls back to the file as it stands if
-   * the resize fails - a photo is never lost to an optimisation.
+   * Hands the photos back and closes. One photo goes back downsized, as it
+   * always has; several go back as they are and are downsized one by one
+   * where they are shown, so the dialog never sits on twenty resizes.
    */
-  const usePhoto = async () => {
-    if (!imageUri) return;
+  const finish = async (uris: string[]) => {
+    if (!uris.length) return;
+    if (uris.length > 1 && onPhotosSelected) {
+      onPhotosSelected(uris);
+      onClose();
+      return;
+    }
     setProcessing(true);
     try {
-      const size = await imageSize(imageUri);
-      if (size && size.width > MAX_WIDTH) {
-        const result = await manipulateAsync(imageUri, [{ resize: { width: MAX_WIDTH } }], {
-          compress: 0.8,
-          format: SaveFormat.JPEG,
-        });
-        onPhotoSelected(result.uri);
-      } else {
-        onPhotoSelected(imageUri);
-      }
-      onClose();
-    } catch (error) {
-      console.error('Error preparing photo:', error);
-      onPhotoSelected(imageUri);
+      // Never fails: the photo comes back as it stands if it cannot be resized.
+      onPhotoSelected(await fitForCloset(uris[0]));
       onClose();
     } finally {
       setProcessing(false);
     }
+  };
+
+  const usePhoto = () => {
+    if (imageUri) void finish([...kept, imageUri]);
   };
 
   const handleRetake = () => {
@@ -343,6 +364,24 @@ export default function PhotoUploadModal({
               >
                 <Text style={styles.actionButtonSecondaryText}>Choose from library</Text>
               </Pressable>
+
+              {multiple && kept.length === 0 && (
+                <Text style={styles.multipleNote}>
+                  Adding several pieces? Choose them all at once from your library, or take one photo after another.
+                </Text>
+              )}
+              {kept.length > 0 && (
+                <Pressable
+                  style={({ pressed }) => [styles.actionButtonSecondary, pressed && styles.actionButtonSecondaryPressed]}
+                  onPress={() => finish(kept)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use the ${kept.length} ${kept.length === 1 ? 'photo' : 'photos'} so far`}
+                >
+                  <Text style={styles.actionButtonSecondaryText}>
+                    {kept.length === 1 ? 'Use the 1 photo so far' : `Use the ${kept.length} photos so far`}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </>
         ) : (
@@ -351,7 +390,7 @@ export default function PhotoUploadModal({
                 on the left of a space-between row with a 32pt spacer on the
                 right, so the title was never actually centred. */}
             <View style={styles.header}>
-              <Text style={styles.title}>Edit photo</Text>
+              <Text style={styles.title}>{kept.length ? `Photo ${kept.length + 1}` : 'Edit photo'}</Text>
               <TouchableOpacity onPress={handleRetake} style={styles.backButton}>
                 <Text style={styles.backText}>Retake</Text>
               </TouchableOpacity>
@@ -411,9 +450,31 @@ export default function PhotoUploadModal({
               </Text>
             </ScrollView>
 
+            {/* Side by side, so "another" costs no height and the
+                straighten row above stays in view. */}
+            <View style={styles.editActions}>
+            {multiple && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.actionButtonSecondary,
+                  styles.editAction,
+                  pressed && styles.actionButtonSecondaryPressed,
+                ]}
+                onPress={() => launch(() => (source === 'camera' ? takePhoto(true) : pickFromLibrary(true)))}
+                disabled={processing}
+                accessibilityRole="button"
+                accessibilityLabel={source === 'camera' ? 'Keep this photo and take another' : 'Keep this photo and choose another'}
+              >
+                <Text style={styles.actionButtonSecondaryText}>
+                  {source === 'camera' ? 'Take another' : 'Choose another'}
+                </Text>
+              </Pressable>
+            )}
+
             <Pressable
               style={({ pressed }) => [
                 styles.doneButton,
+                styles.editAction,
                 pressed && styles.actionButtonPressed,
                 processing && styles.doneButtonDisabled,
               ]}
@@ -425,9 +486,10 @@ export default function PhotoUploadModal({
               {processing ? (
                 <ActivityIndicator color={colors.white} />
               ) : (
-                <Text style={styles.doneButtonText}>Use photo</Text>
+                <Text style={styles.doneButtonText}>{kept.length ? `Use ${kept.length + 1} photos` : 'Use photo'}</Text>
               )}
             </Pressable>
+            </View>
           </>
         )}
       </View>
@@ -530,6 +592,27 @@ const styles = StyleSheet.create({
   },
 
   actionButtons: { gap: 10 },
+  multipleNote: {
+    fontFamily: fonts.sans,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.inkMuted,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  // The edit step's buttons: one row, each taking an equal share (a lone
+  // "Use photo" takes it all, exactly as before).
+  editActions: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+    marginTop: 4,
+  },
+  editAction: {
+    flex: 1,
+    marginTop: 0,
+    justifyContent: 'center',
+  },
   // Rust, to match "Use photo" on the next step - one primary colour per modal.
   actionButton: {
     borderRadius: radius.full,

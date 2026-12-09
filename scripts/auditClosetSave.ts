@@ -25,6 +25,13 @@
  * the photo is chosen, the embedding is added after the piece is saved, the
  * photo is sent smaller, and the tick lasts what it says.
  *
+ * And: "when uploading photos, should there be a multiselect ... for camera
+ * uploads, shouldn't you be able to take pictures of multiple ... and hit
+ * save once?" Adding a wardrobe was six or seven taps a piece. The library
+ * now lets several photos be chosen at once, the camera offers "Take
+ * another", every photo becomes a tile that is uploaded and tagged on its
+ * own, and one Save writes them all.
+ *
  * This fails if any of that comes back.
  *
  * Run:  npx tsx scripts/auditClosetSave.ts
@@ -197,18 +204,78 @@ check(!/readImageAsBase64/.test(save), 'Save itself no longer reads or uploads t
 check(/const work = prep\.current \?\? startPrep\(imageUri\);/.test(save), 'Save uses the work already under way');
 check(/if \(failedAt === 'reading' \|\| failedAt === 'upload'\) prep\.current = null;\s+else if \(failedAt === 'tagging'\) prep\.current\?\.retag\(\);/.test(save), 'after a failure the next Save resumes at the step that failed');
 check(/onPress=\{\(\) => !uploading && setShowPhotoModal\(true\)\}/.test(screenCode), 'the photo cannot be swapped in the middle of a save');
-const width = Number((modalCode.match(/const MAX_WIDTH = (\d+);/) || [])[1]);
+const photoRules = code(read('src/utils/closetPhoto.ts'));
+const width = Number((photoRules.match(/export const CLOSET_PHOTO_WIDTH = (\d+);/) || [])[1]);
 check(width >= 1000 && width <= 1200, `the photo is sent no wider than it is ever shown (${width}px)`);
 const tick = code(read('src/components/SuccessAnimation.tsx'));
 check(/Animated\.delay\(Math\.max\(0, duration - 200\)\)/.test(tick), 'the success tick holds for its duration, alongside its entrance rather than after it');
 const steps = between(tick, 'Animated.sequence([', ']).start(');
 check((steps.match(/\n        Animated\.parallel\(\[/g) || []).length === 2 && !/\n        Animated\.spring\(/.test(steps), 'no spring is waited for on its own before the hold begins');
-const closetTick = Number((screenCode.match(/message="Item added to closet"\s+duration=\{(\d+)\}/) || [])[1]);
+const closetTick = Number((screenCode.match(/message=\{successMessage\}\s+duration=\{(\d+)\}/) || [])[1]);
 check(closetTick > 0 && closetTick <= 1000, `after a save the tick is on screen for a second at most (${closetTick} ms)`);
+
+// ---- 6. Several pieces in one go ----
+console.log('# Several at once');
+// The dialog: opt-in, so the eight other screens that use it still get one photo.
+check(/multiple = false,/.test(modalCode), 'choosing several photos is off unless a screen asks for it');
+const others = sources.filter(file => /<PhotoUploadModal/.test(code(read(file))) && file !== 'src/screens/AddClosetItemScreen.tsx');
+check(others.length >= 5 && others.every(file => !/<PhotoUploadModal[^>]*\bmultiple\b/.test(code(read(file)))), `every other screen that uses the dialog still gets exactly one photo (${others.length})`);
+check(/allowsMultipleSelection: true,\s+selectionLimit: CLOSET_BATCH_MAX,/.test(pick), 'the library opens with the system multi-select, up to the batch limit');
+check(/allowsEditing: true,\s+aspect: \[3, 4\],/.test(pick), 'a screen that wants one photo keeps the crop step it had');
+check(/if \(picked\.length > 1\) \{\s+finish\(\[\.\.\.before, \.\.\.picked\]\);/.test(pick), 'several chosen at once go straight back, with nothing to confirm one by one');
+check(/const previous = keepCurrent \? imageUri : null;/.test(pick) && /const previous = keepCurrent \? imageUri : null;/.test(camera), '"another" keeps the photo on screen');
+check(/if \(!result\.canceled && result\.assets\[0\]\) \{\s+if \(previous\) setKept\(list => \[\.\.\.list, previous\]\);/.test(camera), 'and only once the camera has really returned one: cancelling changes nothing');
+check(/onPress=\{\(\) => launch\(\(\) => \(source === 'camera' \? takePhoto\(true\) : pickFromLibrary\(true\)\)\)\}/.test(modalCode), '"Take another" opens the camera inside the tap');
+check(/\{source === 'camera' \? 'Take another' : 'Choose another'\}/.test(modalCode), 'the button says what it will open');
+check(/kept\.length \? `Use \$\{kept\.length \+ 1\} photos` : 'Use photo'/.test(modalCode), 'the main button says how many photos it hands back');
+const finish = between(modalCode, 'const finish = async (uris: string[]) => {', 'const usePhoto');
+check(/if \(uris\.length > 1 && onPhotosSelected\) \{\s+onPhotosSelected\(uris\);\s+onClose\(\);\s+return;/.test(finish), 'several photos go back together');
+check(/onPhotoSelected\(await fitForCloset\(uris\[0\]\)\);/.test(finish), 'one photo goes back downsized, as it always has');
+check(/setKept\(\[\]\);/.test(modalCode), 'closing the dialog forgets the photos kept in it');
+check(!/throw|reject/.test(code(between(read('src/utils/closetPhoto.ts'), 'export async function fitForCloset', '\n}\n'))) && /return uri;/.test(photoRules), 'a photo that cannot be resized is used as it is, never lost');
+const batchMax = Number((photoRules.match(/export const CLOSET_BATCH_MAX = (\d+);/) || [])[1]);
+check(batchMax >= 10 && batchMax <= 30, `a batch has a sane upper size (${batchMax})`);
+
+// The batch itself.
+const batchCode = code(read('src/hooks/useClosetBatch.ts'));
+check(/limiter\(2\)/.test(batchCode) && /limiter\(4\)/.test(batchCode), 'photos are resized two at a time and uploaded four at a time, not all at once');
+const startTile = between(batchCode, 'const start = (id: string, uri: string) => {', 'const add = ');
+check(/closetAPI\.preparePhoto\(/.test(startTile) && /await prep\.upload;/.test(startTile) && /await prep\.tagging;/.test(startTile), 'each photo is uploaded and tagged as soon as it appears, by the same code as a single piece');
+check(/if \(!uploaded\.ok\) \{\s+patch\(id, \{ state: 'upload-failed' \}\);/.test(startTile), 'a photo that will not upload is marked, not dropped');
+check(/tagged\.ok \? \{ state: 'ready', found: describe\(tagged\.value\) \} : \{ state: 'needs-category' \}/.test(startTile), 'a photo the tagging could not read asks for a category');
+check(/if \(next\.state === 'needs-category' && next\.category\) next\.state = 'ready';/.test(batchCode), 'a category set by hand is all such a photo needs');
+check(/const room = Math\.max\(0, CLOSET_BATCH_MAX - latest\.current\.length\);/.test(batchCode) && /return uris\.length - fresh\.length;/.test(batchCode), 'photos past the limit are left out and counted, so the member is told');
+const removeTile = between(batchCode, 'const remove = (id: string) => {', 'const setCategory');
+check(/gone\.add\(id\);/.test(removeTile) && /preps\.get\(id\)\?\.discard\(\);/.test(removeTile), 'a removed photo is taken back out of storage');
+const saveAll = between(batchCode, 'const save = async ()', '// Closing the screen');
+check(/if \(busy\.current\) return/.test(saveAll), 'a second tap on Save while saving does nothing');
+check(/const todo = latest\.current\.filter\(tile => tile\.state !== 'saved'\);/.test(saveAll) && /Promise\.all\(\s+todo\.map\(async tile => \{/.test(saveAll), 'one Save writes every photo not yet in the closet');
+check(/await pipelines\.get\(tile\.id\);/.test(saveAll), 'Save can be tapped at once: it waits for whatever is still being prepared');
+check(/if \(tile\.state === 'upload-failed'\) \{\s+patch\(tile\.id, \{ state: 'working' \}\);\s+start\(tile\.id, tile\.uri\);/.test(saveAll), 'a photo that failed to upload is sent again by the next Save');
+check(/const now = latest\.current\.find\(candidate => candidate\.id === tile\.id\);/.test(saveAll) && /if \(now\.category\) data\.category = now\.category;/.test(saveAll), 'the category set by hand is the one saved');
+check(/await closetAPI\.createItem\(data, undefined, prep\);/.test(saveAll), 'each piece is saved through the same call as a single piece');
+check(/if \(stage === 'tagging'\) \{\s+prep\.retag\(\);\s+patch\(tile\.id, \{ state: 'needs-category' \}\);/.test(saveAll), 'one photo that cannot be tagged does not stop the others');
+check(/if \(left\) setTiles\(list => list\.filter\(tile => tile\.state !== 'saved'\)\);/.test(saveAll), 'what was added leaves the screen; what was not stays, marked');
+check(/preps\.forEach\(prep => prep\.discard\(\)\);/.test(batchCode), 'closing the screen removes uploads that were never saved');
+
+// The screen.
+check(/<PhotoUploadModal[\s\S]{0,200}\bmultiple\s+onPhotosSelected=\{handlePhotosSelected\}/.test(screenCode), 'the add screen asks the dialog for several photos');
+check(/const batchMode = batch\.tiles\.length > 0;/.test(screenCode) && /\{batchMode \? \(/.test(screenCode), 'one photo is the single-piece form it always was; several are the grid');
+check(/if \(batchMode\) \{\s+await saveBatch\(\);\s+return;/.test(save), 'the same Save button saves a batch');
+check(/title=\{busy \? 'Saving…' : batchMode \? `Save \$\{batch\.tiles\.length\} to closet` : 'Save to closet'\}/.test(screenCode), 'the button says how many pieces it will save');
+check(/`Adding your pieces… \$\{batch\.progress\?\.done \?\? 0\} of /.test(screenCode), 'a batch save counts up as pieces are added');
+const saveBatch = between(screenCode, 'const saveBatch = async () => {', 'const handleSave');
+check(/if \(!result\.left\) \{[\s\S]{0,200}setShowSuccess\(true\);/.test(saveBatch), 'the screen closes only when every photo is in the closet');
+check(/The marked \$\{need\} a look, then tap Save again\./.test(saveBatch), 'otherwise it says how many were added and what the rest need');
+check(/tourSignal\('add\.photo'\);/.test(between(screenCode, 'const handlePhotosSelected = (uris: string[]) => {', 'const handlePhotoSelected')), 'the first-run guide moves on when several photos are chosen, too');
+const grid = code(read('src/components/ClosetBatchGrid.tsx'));
+['Getting ready…', 'Pick a category', "Couldn't upload", "Couldn't add", 'Adding…', 'Added'].forEach(line => check(grid.includes(line), `a tile can say "${line}"`));
+check(/onPress=\{\(\) => onRemove\(tile\.id\)\}/.test(grid) && /accessibilityLabel="Add more photos"/.test(grid), 'a photo can be removed, and more can be added');
+check(/resizeMethod="resize"/.test(grid) && /tile\.preview \?/.test(grid), 'tiles show the downsized copy, never twenty full-size photos at once');
 
 console.log(`\n${checks} checks.`);
 if (failures) {
   console.log(`${failures} failure(s).`);
   process.exit(1);
 }
-console.log('OK - a tap opens the photo picker at once, the slow work starts when the photo is chosen, and a piece is never lost to a step it does not need.');
+console.log('OK - a tap opens the photo picker at once, several pieces are added with one Save, the slow work starts when a photo is chosen, and a piece is never lost to a step it does not need.');
