@@ -157,6 +157,9 @@ import {
   GuideTrendBudgetScreen,
   GuideCityStyleScreen,
   GuideFabricScreen,
+  GuideWinterLayeringScreen,
+  GuideHolidayPartyScreen,
+  GuideInterviewScreen,
 } from '../screens/GuideScreens';
 import { useAuth } from '../contexts/AuthContext';
 import { colors } from '../theme/designSystem';
@@ -300,6 +303,9 @@ const PUBLIC_SCREENS: Array<{ name: string; component: React.ComponentType<any>;
   { name: 'GuideTrendBudget', component: GuideTrendBudgetScreen, title: 'Trying a Trend on a Budget' },
   { name: 'GuideCityStyle', component: GuideCityStyleScreen, title: 'Dressing for Your City' },
   { name: 'GuideFabric', component: GuideFabricScreen, title: 'Reading Fabric: Why Material Makes the Outfit' },
+  { name: 'GuideWinterLayering', component: GuideWinterLayeringScreen, title: 'How to Layer for Winter' },
+  { name: 'GuideHolidayParty', component: GuideHolidayPartyScreen, title: 'What to Wear to a Holiday Party' },
+  { name: 'GuideInterview', component: GuideInterviewScreen, title: 'What to Wear to a Job Interview' },
 ];
 
 const publicScreens = PUBLIC_SCREENS.map(screen => (

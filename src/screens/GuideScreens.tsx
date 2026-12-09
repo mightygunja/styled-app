@@ -944,6 +944,158 @@ export function GuideFabricScreen() {
 
 /* ------------------------------------------------------------------ */
 
+export function GuideWinterLayeringScreen() {
+  return (
+    <GuidePage
+      route="GuideWinterLayering"
+      eyebrow="STYLE GUIDE"
+      title="How to layer for winter without looking bulky"
+      intro="Cold-weather dressing fails in two directions: one thick sweater that's too hot indoors and not enough outside, or five layers that turn you into a sleeping bag. The fix is a system, three layers that each do one job, chosen thin enough to stack and cut to keep a line."
+    >
+      <H>Three layers, three jobs</H>
+      <LI>
+        <B>The base layer moves moisture.</B> It sits against the skin and keeps you dry, which
+        is what keeps you warm. Merino and fine wool knits do this well and don't hold odour;
+        cotton does it badly, because it stays wet. Thin is the point: a base layer you can see
+        through a shirt is the wrong base layer.
+      </LI>
+      <LI>
+        <B>The middle layer traps warmth.</B> A fine-gauge sweater, a cardigan, a fleece, a
+        quilted vest. This is the layer you take off indoors, so it should look finished on its
+        own, not like underwear.
+      </LI>
+      <LI>
+        <B>The outer layer blocks wind and wet.</B> Wind strips heat faster than cold air does,
+        so a coat that stops it does more than a thicker sweater underneath. Wool coats handle
+        dry cold; a lined shell or a down coat handles wind, rain and real lows.
+      </LI>
+      <H>Thin to thick, close to loose</H>
+      <P>
+        Every layer should be a little looser and a little heavier than the one beneath it. A
+        chunky knit under a slim coat creases into lumps at the arms; a fine knit under a coat
+        cut with room lies flat and lets the coat hang the way it was designed to. When
+        something looks bulky, the culprit is almost always a thick middle layer, not the coat.
+      </P>
+      <H>Keep the line</H>
+      <LI>
+        <B>One volume at a time.</B> An oversized coat wants slimmer trousers; wide-leg trousers
+        want a coat that ends at or above the knee.
+      </LI>
+      <LI>
+        <B>Show the layers on purpose.</B> A collar or hem showing a centimetre beyond the
+        layer above looks deliberate. Three different hems at three random lengths looks
+        accidental.
+      </LI>
+      <LI>
+        <B>Stay in one colour family.</B> Tonal layers (camel over cream, charcoal over grey)
+        read as one long line, which is the opposite of bulk.
+      </LI>
+      <H>The parts people forget</H>
+      <P>
+        Heat leaves through the gaps: neck, wrists, ankles. A scarf, gloves and socks that cover
+        the ankle do more for comfort than a heavier coat, and they're the cheapest places to
+        bring colour into a dark winter wardrobe. Boots with a real sole matter for the same
+        reason: cold comes up from the pavement.
+      </P>
+    </GuidePage>
+  );
+}
+
+export function GuideHolidayPartyScreen() {
+  return (
+    <GuidePage
+      route="GuideHolidayParty"
+      eyebrow="STYLE GUIDE"
+      title="What to wear to a holiday party"
+      intro="'Festive attire' on an invitation tells you almost nothing. The party itself tells you everything: who's hosting, where it is, and whether anyone will remember your outfit in January. Dress for the room, then add one thing that says you knew it was a celebration."
+    >
+      <H>Read the invitation, then the venue</H>
+      <P>
+        The words on the invitation set a range; the venue picks the point inside it. "Festive"
+        at a hotel ballroom means a cocktail dress or a suit. "Festive" in someone's kitchen
+        means your best everyday outfit with one festive piece. When you can't tell, ask a
+        guest who went last year; it's a normal question in December.
+      </P>
+      <H>The office party</H>
+      <P>
+        You're still at work, with a drink. Wear what you'd wear to an important meeting and
+        swap one element for something with shine or texture: a satin shirt instead of cotton,
+        velvet trousers, a sequin top under a blazer. Skip anything you'd adjust all night.
+        The best office-party outfit is the one you forget you're wearing.
+      </P>
+      <H>Dinner at a friend's</H>
+      <P>
+        Comfort you can sit in for three hours, polish that shows you made an effort. Dark
+        jeans or tailored trousers, a fine knit or a silk blouse, real shoes rather than
+        trainers. One statement piece (a coloured knit, bold earrings, a patterned shirt)
+        carries the whole outfit; more than one starts to compete with the host's table.
+      </P>
+      <H>The dressy evening</H>
+      <P>
+        Cocktail means knee-to-midi dresses, dressy separates, or a dark suit; black tie means
+        floor-length or a tuxedo. Choose fabric over fuss: velvet, satin and a heavy crepe look
+        expensive in low light, while thin, shiny polyester looks cheap under it. Bring a layer
+        that works with the outfit; the coat over a party dress is in half the photos.
+      </P>
+      <H>The piece that upgrades all three</H>
+      <P>
+        One great texture in a deep colour (a velvet blazer, a satin skirt, a burgundy knit)
+        works at the office, at dinner and over something dressier. Bought once and worn three
+        times in a month, it earns its place on cost per wear before the season is out.
+      </P>
+    </GuidePage>
+  );
+}
+
+export function GuideInterviewScreen() {
+  return (
+    <GuidePage
+      route="GuideInterview"
+      eyebrow="STYLE GUIDE"
+      title="What to wear to a job interview"
+      intro="An interview outfit has one job: to make the conversation about you, not your clothes. That means matching the company's real dress code, going one notch above it, and choosing pieces you've already worn long enough to forget about."
+    >
+      <H>Find the real dress code</H>
+      <P>
+        Look at photos of the team on the company's own careers page and social accounts,
+        especially candid ones. If you're working with a recruiter, ask; they know. The written
+        policy, if there is one, describes the floor, not what people wear.
+      </P>
+      <H>Then dress one notch up</H>
+      <LI>
+        <B>Jeans-and-hoodie offices:</B> dark trousers or chinos, a clean shirt or fine knit,
+        maybe an unstructured blazer. A full suit can read as not having done your homework.
+      </LI>
+      <LI>
+        <B>Business casual:</B> tailored trousers or a skirt, a crisp shirt or blouse, a blazer
+        you can take off if the room is relaxed.
+      </LI>
+      <LI>
+        <B>Banks, law firms, senior roles:</B> a suit or a dress with a jacket, in navy,
+        charcoal or black, with plain shoes.
+      </LI>
+      <H>Fit beats price</H>
+      <P>
+        Nobody can tell a mid-priced suit from an expensive one across a table. Everybody can
+        tell sleeves that cover the knuckles or trousers that pool at the shoe. A tailor's
+        hemming and sleeve adjustment costs little and matters more than the label.
+      </P>
+      <H>Video interviews</H>
+      <P>
+        Dress the whole outfit, not just the top half; you'll sit straighter and you may have to
+        stand. Solid mid-tones work best on camera: fine stripes and small checks shimmer, and
+        stark white or black lose detail. Check the frame at your call's time of day, light
+        coming from in front of you, not behind.
+      </P>
+      <H>The night before</H>
+      <LI>Try the whole outfit on, including shoes, and sit down in it.</LI>
+      <LI>Check for loose buttons, lint, scuffs and creases, and fix them now.</LI>
+      <LI>Plan for the weather: a coat that works with the outfit, an umbrella, shoes that survive the walk.</LI>
+      <LI>Lay out a spare: a second shirt or top in case of coffee.</LI>
+    </GuidePage>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bone },
   content: {

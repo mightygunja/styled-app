@@ -136,4 +136,28 @@ export const GUIDES: GuideMeta[] = [
     description:
       'A plain guide to fabric: how material decides drape, formality and lifespan, the in-store tests that take ten seconds, and which fibres earn their price.',
   },
+  {
+    route: 'GuideWinterLayering',
+    path: 'guides/how-to-layer-for-winter',
+    label: 'Winter layering',
+    title: 'How to Layer Clothes for Winter Without Looking Bulky',
+    description:
+      'The three-layer system for cold weather that still looks put together: what each layer does, which fabrics earn their place, and how to keep the silhouette clean.',
+  },
+  {
+    route: 'GuideHolidayParty',
+    path: 'guides/holiday-party-outfit',
+    label: 'Holiday party outfits',
+    title: 'What to Wear to a Holiday Party: Office, Dinner and Dressy',
+    description:
+      "Holiday party outfits decoded by invitation: the office party, the dinner at a friend's, and the dressy evening - plus the one piece that upgrades all three.",
+  },
+  {
+    route: 'GuideInterview',
+    path: 'guides/what-to-wear-to-an-interview',
+    label: 'Interview outfits',
+    title: 'What to Wear to a Job Interview (and How to Read the Company)',
+    description:
+      "How to dress for a job interview in any industry: reading the company's real dress code, the one-notch-up rule, video interviews, and the night-before checklist.",
+  },
 ];

@@ -132,6 +132,9 @@ export type RootStackParamList = {
   GuideTrendBudget: undefined;
   GuideCityStyle: undefined;
   GuideFabric: undefined;
+  GuideWinterLayering: undefined;
+  GuideHolidayParty: undefined;
+  GuideInterview: undefined;
 
   // ==================== NOT REGISTERED IN AppNavigator ====================
   // Route types kept only so the corresponding screen files (restored from
