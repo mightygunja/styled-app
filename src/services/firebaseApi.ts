@@ -38,6 +38,23 @@ const parseReceiptFn = httpsCallable(functions, 'parseReceipt');
 
 // ==================== CLOSET API ====================
 
+/** The steps of saving a new piece, in order, for the screen to show. */
+export type ClosetSaveStage = 'upload' | 'tagging' | 'saving';
+
+/**
+ * Why a new piece could not be saved, by the step that failed - so the
+ * screen can say something the member can act on instead of "failed".
+ */
+export class ClosetSaveError extends Error {
+  stage: ClosetSaveStage;
+  constructor(stage: ClosetSaveStage, cause?: unknown) {
+    super(`Could not save the piece (${stage})`);
+    this.name = 'ClosetSaveError';
+    this.stage = stage;
+    if (cause) console.error(`Closet save failed at "${stage}":`, cause);
+  }
+}
+
 export const closetAPI = {
   // Get all closet items
   getAll: async (userId: string) => {
@@ -69,61 +86,106 @@ export const closetAPI = {
     return { success: true, data: item };
   },
 
-  // Create closet item with AI classification and embeddings
-  create: async (userId: string, data: any) => {
+  /**
+   * Saves a new piece: uploads the photo, has it tagged, writes the record.
+   *
+   * `onStage` is told which step is running, so the screen can show it - a
+   * save takes several seconds and used to show nothing but a spinner.
+   *
+   * What can and cannot stop a save:
+   *   - the photo upload and the final write must succeed;
+   *   - the tagging (category, colour, fabric...) must succeed UNLESS the
+   *     member picked a category themselves, in which case the piece is
+   *     saved with what they chose rather than lost;
+   *   - the embedding only feeds "find similar", which already copes with
+   *     pieces that have none, so it never stops a save.
+   * The tagging and the embedding are two separate calls to the vision
+   * model and neither needs the other, so they run side by side: that
+   * alone takes about a third off the wait.
+   *
+   * Throws ClosetSaveError naming the step that failed.
+   */
+  create: async (userId: string, data: any, onStage?: (stage: ClosetSaveStage) => void) => {
+    onStage?.('upload');
+    let imageUrl: string;
     try {
-      // Upload image to Firebase Storage
-      const imageUrl = await uploadImageToFirebase(data.imageBase64, userId);
-      console.log('Image uploaded, calling AI classification...');
+      imageUrl = await uploadImageToFirebase(data.imageBase64, userId);
+    } catch (error) {
+      throw new ClosetSaveError('upload', error);
+    }
 
-      // Call AI classification
-      const classificationResult = await classifyGarmentImageFn({ imageUrl });
-      console.log('Classification result:', classificationResult);
-      const classification = (classificationResult.data as any).data;
-      console.log('Classification data:', classification);
+    onStage?.('tagging');
+    // Both started now; each settles to a value or to null, never rejects.
+    let taggingProblem: unknown = null;
+    const tagging: Promise<any> = classifyGarmentImageFn({ imageUrl }).then(
+      result => {
+        const value = (result.data as any)?.data;
+        if (value && typeof value === 'object') return value;
+        taggingProblem = new Error('the tagging returned nothing');
+        return null;
+      },
+      error => {
+        taggingProblem = error;
+        return null;
+      }
+    );
+    const embedding: Promise<number[] | undefined> = generateImageEmbeddingFn({ imageUrl }).then(
+      result => {
+        const value = (result.data as any)?.embedding;
+        return Array.isArray(value) && value.length ? value : undefined;
+      },
+      error => {
+        console.error('Embedding failed; saving the piece without one:', error);
+        return undefined;
+      }
+    );
 
-      // Generate embedding
-      console.log('Generating embedding...');
-      const embeddingResult = await generateImageEmbeddingFn({ imageUrl });
-      console.log('Embedding result:', embeddingResult);
-      const embedding = (embeddingResult.data as any).embedding;
-      console.log('Embedding length:', embedding?.length);
+    let classification = await tagging;
+    if (!classification) {
+      // Nothing says what this piece is: not the model, not the member.
+      // Said at once - there is no point waiting on the embedding first.
+      if (!data.category) throw new ClosetSaveError('tagging', taggingProblem);
+      console.error('Tagging failed; saving with the category the member chose:', taggingProblem);
+      classification = {};
+    }
 
-      // Create item in Firestore. The user's explicit selections beat the
-      // AI's guess - the Add Item form promises "AI will detect if not
-      // selected", which means a selection is a correction, not a hint.
-      const itemData = {
-        imageUrl,
-        thumbnailUrl: imageUrl, // Could add thumbnail generation later
-        category: data.category || classification.category,
-        subcategory: classification.subcategory,
-        color: data.color || classification.color,
-        secondaryColors: classification.secondaryColors || [],
-        pattern: classification.pattern,
-        neckline: classification.neckline,
-        sleeveLength: classification.sleeveLength,
-        fitType: classification.fitType,
-        fabricTexture: classification.fabricTexture,
-        style: classification.style,
-        brand: data.brand || null,
-        seasons: classification.seasons || [],
-        tags: classification.tags || [],
-        notes: data.notes || null,
-        price: typeof data.price === 'number' ? data.price : null,
-        embedding,
-      };
+    // The member's explicit selections beat the AI's guess - the Add Item
+    // form promises "AI will detect if not selected", which means a
+    // selection is a correction, not a hint.
+    const itemData = {
+      imageUrl,
+      thumbnailUrl: imageUrl, // Could add thumbnail generation later
+      category: data.category || classification.category,
+      subcategory: classification.subcategory,
+      color: data.color || classification.color,
+      secondaryColors: classification.secondaryColors || [],
+      pattern: classification.pattern,
+      neckline: classification.neckline,
+      sleeveLength: classification.sleeveLength,
+      fitType: classification.fitType,
+      fabricTexture: classification.fabricTexture,
+      style: classification.style,
+      brand: data.brand || null,
+      seasons: classification.seasons || [],
+      tags: classification.tags || [],
+      notes: data.notes || null,
+      price: typeof data.price === 'number' ? data.price : null,
+      // Left out entirely when there is none (Firestore drops undefined).
+      embedding: await embedding,
+    };
 
+    onStage?.('saving');
+    try {
       const item = await closetService.create(userId, itemData);
       return { success: true, data: item };
-    } catch (error: any) {
-      console.error('Error creating closet item:', error);
-      throw error;
+    } catch (error) {
+      throw new ClosetSaveError('saving', error);
     }
   },
 
   // Create item (alias for create)
-  createItem: async (data: any) => {
-    return closetAPI.create(getCurrentUserId(), data);
+  createItem: async (data: any, onStage?: (stage: ClosetSaveStage) => void) => {
+    return closetAPI.create(getCurrentUserId(), data, onStage);
   },
 
   // Update item

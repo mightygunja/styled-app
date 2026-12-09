@@ -4,11 +4,10 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Image,
   ScrollView,
   TextInput,
-  ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -17,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { readImageAsBase64 } from '../utils/imageData';
 import { useNavigation } from '@react-navigation/native';
 import { getCurrentUserId, closetAPI } from '../services/api';
+import { ClosetSaveError, ClosetSaveStage } from '../services/firebaseApi';
 import PhotoUploadModal from '../components/PhotoUploadModal';
 import SuccessAnimation from '../components/SuccessAnimation';
 import Button from '../components/Button';
@@ -61,11 +61,15 @@ export default function AddClosetItemScreen() {
   const [price, setPrice] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [uploading, setUploading] = useState(false);
+  // Which step of a save is running, and what (if anything) went wrong.
+  const [stage, setStage] = useState<SaveStage | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
 
   const handlePhotoSelected = (uri: string) => {
     setImageUri(uri);
+    setProblem(null);
     // The first-run guide's "take its picture" step ends here (no-op otherwise).
     tourSignal('add.photo');
   };
@@ -75,21 +79,22 @@ export default function AddClosetItemScreen() {
   useEffect(() => () => tourSignal('add.closed'), []);
 
   const handleSave = async () => {
+    if (uploading) return;
     if (!imageUri) {
-      Alert.alert('Image required', 'Please select or take a photo of your item.');
+      setProblem('Add a photo first: tap the box above.');
       return;
     }
 
+    setProblem(null);
+    setStage('reading');
     setUploading(true);
+    // Which step is running, for the catch below (state would be stale there).
+    let at: SaveStage = 'reading';
 
     try {
-      // Convert image to base64 with very small size
-      console.log('Converting image to base64...');
       const base64 = await readImageAsBase64(imageUri);
       const base64Image = `data:image/jpeg;base64,${base64}`;
-      
-      console.log('Sending to API...');
-      
+
       // Send to API - Firebase will upload to Storage
       const itemData: any = {
         userId: getCurrentUserId(),
@@ -97,26 +102,31 @@ export default function AddClosetItemScreen() {
         tags: [],
         seasons: [],
       };
-      
+
       if (category) itemData.category = category;
       if (color) itemData.color = color;
       if (brand) itemData.brand = brand;
       if (notes) itemData.notes = notes;
       if (price && !isNaN(parseFloat(price))) itemData.price = parseFloat(price);
-      
-      const response = await closetAPI.createItem(itemData);
 
-      console.log('Item saved:', response.data);
-      
+      await closetAPI.createItem(itemData, next => {
+        at = next;
+        setStage(next);
+      });
+
       // Show success animation
       setShowSuccess(true);
       // A piece added: counted toward the rating prompt (ratingPolicy.ts).
       ratingPrompt.goodMoment();
     } catch (error) {
       console.error('Error saving item:', error);
-      Alert.alert('Error', 'Failed to save item. Please try again.');
+      // Said on the screen, next to the button, in words that name the step
+      // and what to do - not a bare "failed", and not a dialog that can be
+      // dismissed and forgotten. The photo and every choice stay as they are.
+      setProblem(saveProblem(error, at));
     } finally {
       setUploading(false);
+      setStage(null);
     }
   };
 
@@ -167,15 +177,17 @@ export default function AddClosetItemScreen() {
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity 
+            <Pressable
               ref={tourRef('add.photo')}
-              style={styles.imagePlaceholder}
-              onPress={() =>setShowPhotoModal(true)}
-              activeOpacity={0.8}
+              style={({ pressed }) => [styles.imagePlaceholder, pressed && styles.imagePlaceholderPressed]}
+              onPress={() => setShowPhotoModal(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Add a photo of your item"
             >
-                            <Text style={styles.imagePlaceholderText}>Add a photo of your item</Text>
+              <Ionicons name="camera-outline" size={30} color={colors.rust} style={styles.imagePlaceholderIcon} />
+              <Text style={styles.imagePlaceholderText}>Add a photo of your item</Text>
               <Text style={styles.imagePlaceholderSubtext}>Tap to get started</Text>
-            </TouchableOpacity>
+            </Pressable>
           )}
         </View>
 
@@ -270,18 +282,24 @@ export default function AddClosetItemScreen() {
           />
         </View>
 
-        {uploading && (
-          <View style={styles.uploadingOverlay}>
-            <ActivityIndicator size="large" color={colors.ink} />
-            <Text style={styles.uploadingText}>Uploading your item...</Text>
-          </View>
-        )}
       </ScrollView>
 
       <View style={styles.footer}>
-        {!imageUri && (
+        {/* One line above the button says where things stand: what is
+            needed, what is happening right now, or what went wrong. It used
+            to be a spinner at the bottom of the scrolling form, usually off
+            the screen, so a ten-second save looked like nothing at all. */}
+        {problem ? (
+          <Text style={styles.footerProblem} accessibilityRole="alert">
+            {problem}
+          </Text>
+        ) : uploading ? (
+          <Text style={styles.footerStatus} accessibilityLiveRegion="polite">
+            {STAGE_LINES[stage ?? 'reading']}
+          </Text>
+        ) : !imageUri ? (
           <Text style={styles.footerHint}>Add a photo first — everything else is optional.</Text>
-        )}
+        ) : null}
         {/* One block the first-run guide can put a ring around; it adds no spacing. */}
         <TourTarget id="add.save">
         <Button
@@ -296,16 +314,19 @@ export default function AddClosetItemScreen() {
         </TourTarget>
       </View>
       </KeyboardAvoidingView>
-      
+
       <PhotoUploadModal
         visible={showPhotoModal}
         onClose={() =>setShowPhotoModal(false)}
         onPhotoSelected={handlePhotoSelected}
       />
-      
+
       <SuccessAnimation
         visible={showSuccess}
         message="Item added to closet"
+        // Long enough to register, short enough not to hold the member up
+        // after a save that has already taken several seconds.
+        duration={1300}
         onComplete={() => {
           setShowSuccess(false);
           navigation.goBack();
@@ -365,6 +386,21 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: 12,
     color: colors.inkMuted,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  footerStatus: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    color: colors.ink,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  footerProblem: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.rust,
     textAlign: 'center',
     marginBottom: 10,
   },
@@ -505,14 +541,38 @@ const styles = StyleSheet.create({
     height: 100,
     textAlignVertical: 'top',
   },
-  uploadingOverlay: {
-    padding: 40,
-    alignItems: 'center',
+  // Under the finger: the box visibly answers the tap.
+  imagePlaceholderPressed: {
+    backgroundColor: '#EFE7DB',
+    borderColor: colors.rust,
+    transform: [{ scale: 0.99 }],
   },
-  uploadingText: {
-    marginTop: 16,
-    fontFamily: fonts.sans,
-    fontSize: 16,
-    color: colors.inkMuted,
+  imagePlaceholderIcon: {
+    marginBottom: 10,
   },
 });
+
+type SaveStage = 'reading' | ClosetSaveStage;
+
+/** What the footer says at each step of a save. */
+const STAGE_LINES: Record<SaveStage, string> = {
+  reading: 'Getting the photo ready…',
+  upload: 'Uploading the photo…',
+  tagging: 'Working out the colour and category… a few seconds',
+  saving: 'Adding it to your closet…',
+};
+
+/** What went wrong, in words the member can act on. */
+function saveProblem(error: unknown, stage: SaveStage): string {
+  const failedAt: SaveStage = error instanceof ClosetSaveError ? error.stage : stage;
+  switch (failedAt) {
+    case 'reading':
+      return "Couldn't read that photo. Tap Change Photo and pick it again.";
+    case 'upload':
+      return "Couldn't upload the photo. Check your connection, then tap Save again - nothing you chose is lost.";
+    case 'tagging':
+      return "Couldn't work out what this piece is. Pick a category above, then tap Save again.";
+    default:
+      return "Couldn't add it to your closet. Check your connection, then tap Save again.";
+  }
+}

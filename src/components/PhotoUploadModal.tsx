@@ -4,9 +4,9 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Image,
   ScrollView,
-  Animated,
   ActivityIndicator,
   Linking,
   Platform,
@@ -15,7 +15,6 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, FlipType, SaveFormat } from 'expo-image-manipulator';
 import AnimatedModal from './AnimatedModal';
-import { scale } from '../utils/animations';
 import { colors, fonts, radius } from '../theme/designSystem';
 
 interface PhotoUploadModalProps {
@@ -85,8 +84,11 @@ export default function PhotoUploadModal({
   const [accessProblem, setAccessProblem] = useState<
     { message: string; canOpenSettings: boolean } | null
   >(null);
-  
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+
+  // When the picker was last opened. Two taps in quick succession must not
+  // open it twice (the second copy sat behind the first and swallowed the
+  // photo that was chosen).
+  const lastLaunch = useRef(0);
 
   useEffect(() => {
     if (!visible) {
@@ -126,16 +128,20 @@ export default function PhotoUploadModal({
     Linking.openSettings().catch(error => console.error('Error opening settings:', error));
   };
 
+  /**
+   * Opens the system photo picker - at once, inside the tap itself.
+   *
+   * No permission is asked for first, on purpose. The system picker runs
+   * outside the app and hands back only the photo that was chosen, so it
+   * needs none; asking anyway meant a member who had once tapped "Don't
+   * Allow" was told the app had no access and could never add a photo.
+   * And on the web a browser only opens a file chooser as the direct
+   * result of a tap: anything awaited first (Safari is strictest) and the
+   * tap no longer counts, so nothing opened at all.
+   */
   const pickFromLibrary = async () => {
     try {
       setAccessProblem(null);
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-      if (status !== 'granted') {
-        reportDenied('photo library');
-        return;
-      }
-
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
@@ -156,11 +162,16 @@ export default function PhotoUploadModal({
   const takePhoto = async () => {
     try {
       setAccessProblem(null);
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      // The camera does need permission in the app. In a browser it is the
+      // browser's own capture sheet, which asks for itself - and, as above,
+      // must be opened inside the tap with nothing awaited first.
+      if (Platform.OS !== 'web') {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
 
-      if (status !== 'granted') {
-        reportDenied('camera');
-        return;
+        if (status !== 'granted') {
+          reportDenied('camera');
+          return;
+        }
       }
 
       const result = await ImagePicker.launchCameraAsync({
@@ -247,11 +258,22 @@ export default function PhotoUploadModal({
 
   const adjusted = !!imageUri && !!originalUri && imageUri !== originalUri;
 
-  const handleButtonPress = (callback: () => void) => {
-    scale(scaleAnim, 0.95, 100).start(() => {
-      scale(scaleAnim, 1, 100).start();
-      callback();
-    });
+  /**
+   * Runs a button's action the moment it is tapped.
+   *
+   * This used to start a spring animation and run the action only when the
+   * spring came to rest. The spring was attached to nothing on screen, so
+   * the button showed no response, and it took the best part of a second
+   * to settle: the button looked dead, people tapped again, the second tap
+   * cut the first spring short and both actions then fired. On the web the
+   * delay also meant the browser no longer treated the picker as the
+   * result of a tap and refused to open it.
+   */
+  const launch = (action: () => void) => {
+    const now = Date.now();
+    if (now - lastLaunch.current < 1000) return;
+    lastLaunch.current = now;
+    action();
   };
 
   return (
@@ -297,21 +319,25 @@ export default function PhotoUploadModal({
             )}
 
             <View style={styles.actionButtons}>
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={() => handleButtonPress(takePhoto)}
-                activeOpacity={0.85}
+              {/* Pressable, so the button visibly sinks and darkens under
+                  the finger - the old 85% fade was too faint to see. */}
+              <Pressable
+                style={({ pressed }) => [styles.actionButton, pressed && styles.actionButtonPressed]}
+                onPress={() => launch(takePhoto)}
+                accessibilityRole="button"
+                accessibilityLabel="Take a photo"
               >
                 <Text style={styles.actionButtonText}>Take photo</Text>
-              </TouchableOpacity>
+              </Pressable>
 
-              <TouchableOpacity
-                style={styles.actionButtonSecondary}
-                onPress={() => handleButtonPress(pickFromLibrary)}
-                activeOpacity={0.85}
+              <Pressable
+                style={({ pressed }) => [styles.actionButtonSecondary, pressed && styles.actionButtonSecondaryPressed]}
+                onPress={() => launch(pickFromLibrary)}
+                accessibilityRole="button"
+                accessibilityLabel="Choose a photo from your library"
               >
                 <Text style={styles.actionButtonSecondaryText}>Choose from library</Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
           </>
         ) : (
@@ -380,8 +406,12 @@ export default function PhotoUploadModal({
               </Text>
             </ScrollView>
 
-            <TouchableOpacity
-              style={[styles.doneButton, processing && styles.doneButtonDisabled]}
+            <Pressable
+              style={({ pressed }) => [
+                styles.doneButton,
+                pressed && styles.actionButtonPressed,
+                processing && styles.doneButtonDisabled,
+              ]}
               onPress={usePhoto}
               disabled={processing}
               accessibilityRole="button"
@@ -392,7 +422,7 @@ export default function PhotoUploadModal({
               ) : (
                 <Text style={styles.doneButtonText}>Use photo</Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           </>
         )}
       </View>
@@ -501,6 +531,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.rust,
     paddingVertical: 16,
     alignItems: 'center',
+  },
+  // Under the finger: clearly darker and slightly smaller.
+  actionButtonPressed: {
+    backgroundColor: '#6F3A27',
+    transform: [{ scale: 0.97 }],
+  },
+  actionButtonSecondaryPressed: {
+    backgroundColor: colors.paper,
+    borderColor: colors.ink,
+    transform: [{ scale: 0.97 }],
   },
   actionButtonText: {
     fontFamily: fonts.sansMedium,
