@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { readImageAsBase64 } from '../utils/imageData';
 import { useNavigation } from '@react-navigation/native';
 import { getCurrentUserId, closetAPI } from '../services/api';
-import { ClosetSaveError, ClosetSaveStage } from '../services/firebaseApi';
+import { ClosetSaveError, ClosetSaveStage, ClosetPhotoPrep } from '../services/firebaseApi';
 import PhotoUploadModal from '../components/PhotoUploadModal';
 import SuccessAnimation from '../components/SuccessAnimation';
 import Button from '../components/Button';
@@ -67,9 +67,22 @@ export default function AddClosetItemScreen() {
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
 
+  // The upload and the tagging start when the photo is chosen, not when Save
+  // is tapped: they take several seconds and need nothing from the form, so
+  // by the time the member reaches Save they are usually finished.
+  const prep = useRef<ClosetPhotoPrep | null>(null);
+  const startPrep = (uri: string): ClosetPhotoPrep => {
+    // A photo that was replaced is not left behind in storage.
+    prep.current?.discard();
+    const next = closetAPI.preparePhoto(readImageAsBase64(uri).then(base64 => `data:image/jpeg;base64,${base64}`));
+    prep.current = next;
+    return next;
+  };
+
   const handlePhotoSelected = (uri: string) => {
     setImageUri(uri);
     setProblem(null);
+    startPrep(uri);
     // The first-run guide's "take its picture" step ends here (no-op otherwise).
     tourSignal('add.photo');
   };
@@ -77,6 +90,10 @@ export default function AddClosetItemScreen() {
   // Leaving this screen without saving takes the guide back to "+ ADD". After
   // a save the guide has already moved on, so this is then ignored.
   useEffect(() => () => tourSignal('add.closed'), []);
+
+  // A photo uploaded ahead of a save that never came is removed on the way
+  // out (one that was saved is kept: the save holds it).
+  useEffect(() => () => prep.current?.discard(), []);
 
   const handleSave = async () => {
     if (uploading) return;
@@ -92,13 +109,12 @@ export default function AddClosetItemScreen() {
     let at: SaveStage = 'reading';
 
     try {
-      const base64 = await readImageAsBase64(imageUri);
-      const base64Image = `data:image/jpeg;base64,${base64}`;
+      // Already under way since the photo was chosen; started here only if
+      // an earlier attempt failed before the photo was uploaded.
+      const work = prep.current ?? startPrep(imageUri);
 
-      // Send to API - Firebase will upload to Storage
       const itemData: any = {
         userId: getCurrentUserId(),
-        imageBase64: base64Image, // Firebase API expects imageBase64
         tags: [],
         seasons: [],
       };
@@ -109,10 +125,14 @@ export default function AddClosetItemScreen() {
       if (notes) itemData.notes = notes;
       if (price && !isNaN(parseFloat(price))) itemData.price = parseFloat(price);
 
-      await closetAPI.createItem(itemData, next => {
-        at = next;
-        setStage(next);
-      });
+      await closetAPI.createItem(
+        itemData,
+        next => {
+          at = next;
+          setStage(next);
+        },
+        work
+      );
 
       // Show success animation
       setShowSuccess(true);
@@ -124,6 +144,12 @@ export default function AddClosetItemScreen() {
       // and what to do - not a bare "failed", and not a dialog that can be
       // dismissed and forgotten. The photo and every choice stay as they are.
       setProblem(saveProblem(error, at));
+      // The next Save picks up at the step that failed, not from the top:
+      // a photo that never uploaded is sent again, an upload that worked is
+      // reused, and failed tagging is tried once more in the meantime.
+      const failedAt: SaveStage = error instanceof ClosetSaveError ? error.stage : at;
+      if (failedAt === 'reading' || failedAt === 'upload') prep.current = null;
+      else if (failedAt === 'tagging') prep.current?.retag();
     } finally {
       setUploading(false);
       setStage(null);
@@ -172,7 +198,7 @@ export default function AddClosetItemScreen() {
           {imageUri ? (
             <View style={styles.imageContainer}>
               <Image source={{ uri: imageUri }} style={styles.image} resizeMode="cover" />
-              <TouchableOpacity style={styles.changeImageButton} onPress={() =>setShowPhotoModal(true)}>
+              <TouchableOpacity style={styles.changeImageButton} onPress={() => !uploading && setShowPhotoModal(true)}>
                 <Text style={styles.changeImageText}>Change Photo</Text>
               </TouchableOpacity>
             </View>
@@ -324,9 +350,9 @@ export default function AddClosetItemScreen() {
       <SuccessAnimation
         visible={showSuccess}
         message="Item added to closet"
-        // Long enough to register, short enough not to hold the member up
-        // after a save that has already taken several seconds.
-        duration={1300}
+        // Long enough to register; the piece is already saved, so every
+        // extra moment here is the member waiting for nothing.
+        duration={1000}
         onComplete={() => {
           setShowSuccess(false);
           navigation.goBack();
@@ -552,7 +578,7 @@ const styles = StyleSheet.create({
   },
 });
 
-type SaveStage = 'reading' | ClosetSaveStage;
+type SaveStage = ClosetSaveStage;
 
 /** What the footer says at each step of a save. */
 const STAGE_LINES: Record<SaveStage, string> = {

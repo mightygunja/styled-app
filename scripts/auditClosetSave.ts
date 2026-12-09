@@ -17,6 +17,14 @@
  *     the embedding, which nothing essential needs - threw the save away
  *     with "Failed to save item".
  *
+ * Reported later the same day: "it's taking a very long time to save a
+ * photo to the closet". Every second of a save was spent after Save was
+ * tapped: the upload, then the tagging, then the embedding, then a success
+ * tick that stood for twice as long as it was asked to. None of that work
+ * needs anything from the form, so the upload and the tagging now start when
+ * the photo is chosen, the embedding is added after the piece is saved, the
+ * photo is sent smaller, and the tick lasts what it says.
+ *
  * This fails if any of that comes back.
  *
  * Run:  npx tsx scripts/auditClosetSave.ts
@@ -82,22 +90,39 @@ console.log('# Save');
 const api = read('src/services/firebaseApi.ts');
 const create = code(between(api, '  create: async (userId: string, data: any, onStage', '  // Create item (alias for create)'));
 check(create.length > 0, 'closetAPI.create takes a progress callback');
-const order = ["onStage?.('upload')", 'uploadImageToFirebase(', "onStage?.('tagging')", 'classifyGarmentImageFn(', 'generateImageEmbeddingFn(', 'await tagging', "onStage?.('saving')", 'closetService.create('];
+
+// The slow work is one piece of code that can be started early.
+const prepare = code(between(api, 'function prepareClosetPhoto(', 'export const closetAPI = {'));
+check(prepare.length > 0, 'the upload and the tagging live in one place that can be started before Save');
+const prepOrder = ['settle(image)', 'uploadImageToFirebase(', 'classifyGarmentImageFn('];
+const prepAt = prepOrder.map(marker => prepare.indexOf(marker));
+check(prepAt.every((at, i) => at >= 0 && (i === 0 || at > prepAt[i - 1])), 'it reads the photo, uploads it, then has it tagged');
+check(!/generateImageEmbeddingFn/.test(prepare), 'the embedding is not started for a photo that may never be saved');
+check(!/\bawait\b/.test(prepare) && !/\bthrow new ClosetSaveError/.test(prepare), 'nothing in it can reject before Save is tapped: each step settles to a result');
+check(/retag\(\) \{\s+prep\.tagging = tag\(\);/.test(prepare), 'failed tagging can be tried again without sending the photo again');
+const tidy = between(prepare, 'const tidy = () => {', '};');
+check(/if \(!unwanted \|\| held \|\| removed\) return;/.test(tidy) && /deleteUploadedImage\(uploaded\.value\)/.test(tidy), 'an upload that was never saved is removed, and one a save is using never is');
+check(/hold\(\) \{\s+held = true;/.test(prepare) && /release\(\) \{\s+held = false;\s+tidy\(\);/.test(prepare), 'a save holds its upload, and lets go of it only if it fails');
+check(/preparePhoto: \(image: Promise<string>\): ClosetPhotoPrep => prepareClosetPhoto\(getCurrentUserId\(\), image\)/.test(code(api)), 'the screen can start that work for the signed-in member');
+check(/export async function deleteUploadedImage[\s\S]{0,200}try \{\s+await deleteObject\(ref\(storage, downloadUrl\)\);\s+\} catch/.test(code(read('src/services/firebaseStorage.ts'))), 'removing an unused upload can never raise an error');
+
+// The save waits only for what is still running.
+check(/const prep = given \?\? prepareClosetPhoto\(userId, Promise\.resolve\(data\.imageBase64\)\);\s+prep\.hold\(\);/.test(create), 'a save uses the work already under way, or starts it');
+const order = ["onStage?.('reading')", 'await prep.read', "onStage?.('upload')", 'await prep.upload', "onStage?.('tagging')", 'await prep.tagging', "onStage?.('saving')", 'closetService.create(', 'generateImageEmbeddingFn('];
 const positions = order.map(marker => create.indexOf(marker));
-check(positions.every(p => p >= 0), `every step of the save is present (${order.filter((_, i) => positions[i] < 0).join(', ') || 'all'})`);
-check(positions.every((p, i) => i === 0 || p > positions[i - 1]), 'the steps are reported in the order they run');
-check(
-  create.indexOf('generateImageEmbeddingFn(') < create.indexOf('await tagging'),
-  'the tagging and the embedding are both started before either is waited for (side by side, not one after the other)'
-);
+check(positions.every(at => at >= 0), `every step of the save is present (${order.filter((_, i) => positions[i] < 0).join(', ') || 'all'})`);
+check(positions.every((at, i) => i === 0 || at > positions[i - 1]), 'the steps are reported in the order they are waited for, and the embedding starts only after the piece is written');
+check(!/await generateImageEmbeddingFn/.test(create) && /void generateImageEmbeddingFn\(\{ imageUrl \}\)/.test(create), 'the embedding is never waited for');
+check(/closetService\.update\(itemId, \{ embedding: value \}/.test(create), 'the embedding is added to the saved piece when it arrives');
+const afterWrite = create.slice(create.indexOf('void generateImageEmbeddingFn('));
+check(/\.catch\(error => console\.error\(/.test(afterWrite), 'a failed embedding is logged and nothing else');
+check(/throw new ClosetSaveError\('reading'/.test(create), 'a photo that cannot be read stops the save and says so');
 check(/throw new ClosetSaveError\('upload'/.test(create), 'a failed upload stops the save and says so');
 check(/if \(!data\.category\) throw new ClosetSaveError\('tagging'/.test(create), 'failed tagging stops the save only when the member chose no category either');
 check(/classification = \{\};/.test(create), 'with a category chosen, the piece is saved with what the member picked');
-const embedding = between(create, 'const embedding', 'let classification');
-check(/return undefined;/.test(embedding) && !/throw/.test(embedding), 'a failed embedding never stops a save');
-check(/embedding: await embedding,/.test(create), 'the piece is written with the embedding when there is one');
 check(/throw new ClosetSaveError\('saving'/.test(create), 'a failed write stops the save and says so');
-check(/createItem: async \(data: any, onStage\?[^{]*\{\s+return closetAPI\.create\(getCurrentUserId\(\), data, onStage\);/.test(code(api)), 'the screen\'s entry point passes the progress callback through');
+check(/\} catch \(error\) \{\s+prep\.release\(\);\s+throw error;/.test(create), 'a failed save lets go of the upload');
+check(/createItem: async \(data: any, onStage\?[^{]*\{\s+return closetAPI\.create\(getCurrentUserId\(\), data, onStage, prep\);/.test(code(api)), 'the screen\'s entry point passes the progress callback and the early work through');
 check(/ignoreUndefinedProperties: true/.test(read('src/config/firebase.ts')), 'fields the tagging leaves out (a shoe has no neckline) are dropped, not rejected');
 
 // "Find similar" must cope with a piece that has no embedding.
@@ -161,9 +186,29 @@ check(
   `pickers are launched only from the closet's photo dialog and the shared helper (${launchers.join(', ')})`
 );
 
+// ---- 5. Nothing waits that does not have to ----
+console.log('# Speed');
+check(/startPrep\(uri\);/.test(between(screenCode, 'const handlePhotoSelected = (uri: string) => {', '};')), 'the upload and the tagging start when the photo is chosen');
+const startPrep = between(screenCode, 'const startPrep = (uri: string)', 'const handlePhotoSelected');
+check(/prep\.current\?\.discard\(\);\s+const next = closetAPI\.preparePhoto\(/.test(startPrep), 'a replaced photo is taken back out of storage');
+check(/useEffect\(\(\) => \(\) => prep\.current\?\.discard\(\), \[\]\);/.test(screenCode), 'so is one left behind when the screen is closed without saving');
+const save = between(screenCode, 'const handleSave = async () => {', 'return (');
+check(!/readImageAsBase64/.test(save), 'Save itself no longer reads or uploads the photo');
+check(/const work = prep\.current \?\? startPrep\(imageUri\);/.test(save), 'Save uses the work already under way');
+check(/if \(failedAt === 'reading' \|\| failedAt === 'upload'\) prep\.current = null;\s+else if \(failedAt === 'tagging'\) prep\.current\?\.retag\(\);/.test(save), 'after a failure the next Save resumes at the step that failed');
+check(/onPress=\{\(\) => !uploading && setShowPhotoModal\(true\)\}/.test(screenCode), 'the photo cannot be swapped in the middle of a save');
+const width = Number((modalCode.match(/const MAX_WIDTH = (\d+);/) || [])[1]);
+check(width >= 1000 && width <= 1200, `the photo is sent no wider than it is ever shown (${width}px)`);
+const tick = code(read('src/components/SuccessAnimation.tsx'));
+check(/Animated\.delay\(Math\.max\(0, duration - 200\)\)/.test(tick), 'the success tick holds for its duration, alongside its entrance rather than after it');
+const steps = between(tick, 'Animated.sequence([', ']).start(');
+check((steps.match(/\n        Animated\.parallel\(\[/g) || []).length === 2 && !/\n        Animated\.spring\(/.test(steps), 'no spring is waited for on its own before the hold begins');
+const closetTick = Number((screenCode.match(/message="Item added to closet"\s+duration=\{(\d+)\}/) || [])[1]);
+check(closetTick > 0 && closetTick <= 1000, `after a save the tick is on screen for a second at most (${closetTick} ms)`);
+
 console.log(`\n${checks} checks.`);
 if (failures) {
   console.log(`${failures} failure(s).`);
   process.exit(1);
 }
-console.log('OK - a tap opens the photo picker at once, a save shows each step, and a piece is never lost to a step it does not need.');
+console.log('OK - a tap opens the photo picker at once, the slow work starts when the photo is chosen, and a piece is never lost to a step it does not need.');

@@ -30,10 +30,14 @@ export default function SuccessAnimation({
 
   useEffect(() => {
     if (visible) {
-      // Sequence of animations
+      // The tick is on screen for `duration` in all, as the prop says. The
+      // steps used to run one after another, each spring waiting to come
+      // fully to rest before the hold even began, so a "2000" tick stood in
+      // the way for well over three seconds. Now the circle, the checkmark
+      // and the hold run together, and the fade-out follows.
       Animated.sequence([
-        // 1. Scale up circle
         Animated.parallel([
+          // Circle scales up
           Animated.spring(scaleAnim, {
             toValue: 1,
             tension: 50,
@@ -45,17 +49,20 @@ export default function SuccessAnimation({
             duration: 200,
             useNativeDriver: true,
           }),
+          // Checkmark pops in just behind it
+          Animated.sequence([
+            Animated.delay(150),
+            Animated.spring(checkmarkScale, {
+              toValue: 1,
+              tension: 100,
+              friction: 5,
+              useNativeDriver: true,
+            }),
+          ]),
+          // The hold
+          Animated.delay(Math.max(0, duration - 200)),
         ]),
-        // 2. Pop in checkmark
-        Animated.spring(checkmarkScale, {
-          toValue: 1,
-          tension: 100,
-          friction: 5,
-          useNativeDriver: true,
-        }),
-        // 3. Hold for a moment
-        Animated.delay(duration - 600),
-        // 4. Fade out
+        // Fade out
         Animated.parallel([
           Animated.timing(scaleAnim, {
             toValue: 1.2,

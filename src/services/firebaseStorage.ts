@@ -1,4 +1,4 @@
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import { storage } from '../config/firebase';
 
 /**
@@ -43,5 +43,21 @@ export async function uploadImageToFirebase(
   } catch (error) {
     console.error('Error uploading to Firebase Storage:', error);
     throw new Error('Failed to upload image');
+  }
+}
+
+/**
+ * Removes an image this member uploaded, by its download link.
+ *
+ * A closet photo is uploaded as soon as it is chosen, ahead of the save. If
+ * the member then picks a different photo or leaves without saving, the
+ * upload is taken back here. Best effort: a leftover file is a few hundred
+ * KB in the member's own folder, never a reason to show an error.
+ */
+export async function deleteUploadedImage(downloadUrl: string): Promise<void> {
+  try {
+    await deleteObject(ref(storage, downloadUrl));
+  } catch (error) {
+    console.warn('Could not remove an unused upload:', error);
   }
 }

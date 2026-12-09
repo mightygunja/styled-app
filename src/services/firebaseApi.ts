@@ -1,7 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions, auth } from '../config/firebase';
 import { closetService, looksService, palettesService, shopMyClosetService } from './firestore';
-import { uploadImageToFirebase } from './firebaseStorage';
+import { uploadImageToFirebase, deleteUploadedImage } from './firebaseStorage';
 import { ColorAnalysisResult, BodyType, PersonalStyleProfile, BODY_TYPE_GUIDES } from '../models/personalStyleProfile';
 import { StoreCheckResult } from '../models/storeCheck';
 
@@ -39,7 +39,7 @@ const parseReceiptFn = httpsCallable(functions, 'parseReceipt');
 // ==================== CLOSET API ====================
 
 /** The steps of saving a new piece, in order, for the screen to show. */
-export type ClosetSaveStage = 'upload' | 'tagging' | 'saving';
+export type ClosetSaveStage = 'reading' | 'upload' | 'tagging' | 'saving';
 
 /**
  * Why a new piece could not be saved, by the step that failed - so the
@@ -53,6 +53,90 @@ export class ClosetSaveError extends Error {
     this.stage = stage;
     if (cause) console.error(`Closet save failed at "${stage}":`, cause);
   }
+}
+
+/** A step that has finished one way or the other; never a rejection. */
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const settle = <T>(work: Promise<T>): Promise<Settled<T>> =>
+  work.then(
+    value => ({ ok: true as const, value }),
+    error => ({ ok: false as const, error })
+  );
+
+/**
+ * The slow part of adding a piece, started early.
+ *
+ * Reading the photo, uploading it and having it tagged take several seconds
+ * between them, and none of it depends on anything the member fills in on
+ * the form. So it starts the moment the photo is chosen, and Save only has
+ * to wait for whatever is still running - usually nothing.
+ *
+ * Every promise here settles to a result and never rejects, so one that
+ * fails before Save is tapped is not an unhandled error: the save reports
+ * it when the member asks for one.
+ */
+export interface ClosetPhotoPrep {
+  readonly read: Promise<Settled<string>>;
+  readonly upload: Promise<Settled<string>>;
+  tagging: Promise<Settled<any>>;
+  /** Tries the tagging again, on the photo already uploaded. */
+  retag(): void;
+  /** A save is using this upload: it must not be removed under it. */
+  hold(): void;
+  /** That save failed: the upload may be removed again if it is unwanted. */
+  release(): void;
+  /** The photo was replaced, or the screen was left: remove the upload unless a save has it. */
+  discard(): void;
+}
+
+function prepareClosetPhoto(userId: string, image: Promise<string>): ClosetPhotoPrep {
+  const read = settle(image);
+  const upload: Promise<Settled<string>> = read.then(photo =>
+    photo.ok ? settle(uploadImageToFirebase(photo.value, userId)) : photo
+  );
+  const tag = (): Promise<Settled<any>> =>
+    upload.then(uploaded => {
+      if (!uploaded.ok) return uploaded;
+      return settle(
+        classifyGarmentImageFn({ imageUrl: uploaded.value }).then(result => {
+          const value = (result.data as any)?.data;
+          if (value && typeof value === 'object') return value;
+          throw new Error('the tagging returned nothing');
+        })
+      );
+    });
+
+  let held = false;
+  let unwanted = false;
+  let removed = false;
+  const tidy = () => {
+    if (!unwanted || held || removed) return;
+    removed = true;
+    void upload.then(uploaded => {
+      if (uploaded.ok) void deleteUploadedImage(uploaded.value);
+    });
+  };
+
+  const prep: ClosetPhotoPrep = {
+    read,
+    upload,
+    tagging: tag(),
+    retag() {
+      prep.tagging = tag();
+    },
+    hold() {
+      held = true;
+    },
+    release() {
+      held = false;
+      tidy();
+    },
+    discard() {
+      unwanted = true;
+      tidy();
+    },
+  };
+  return prep;
 }
 
 export const closetAPI = {
@@ -87,105 +171,107 @@ export const closetAPI = {
   },
 
   /**
-   * Saves a new piece: uploads the photo, has it tagged, writes the record.
+   * Starts the slow part of a save as soon as the photo is chosen: see
+   * ClosetPhotoPrep. `image` resolves to the photo as a data URL.
+   */
+  preparePhoto: (image: Promise<string>): ClosetPhotoPrep => prepareClosetPhoto(getCurrentUserId(), image),
+
+  /**
+   * Saves a new piece: the photo is uploaded and tagged, the record written.
    *
-   * `onStage` is told which step is running, so the screen can show it - a
-   * save takes several seconds and used to show nothing but a spinner.
+   * `prep` is that work already under way (preparePhoto); Save then waits
+   * only for what has not finished. Without one, it all starts here.
+   *
+   * `onStage` is told which step is being waited on, so the screen can show
+   * it instead of a bare spinner.
    *
    * What can and cannot stop a save:
    *   - the photo upload and the final write must succeed;
    *   - the tagging (category, colour, fabric...) must succeed UNLESS the
    *     member picked a category themselves, in which case the piece is
    *     saved with what they chose rather than lost;
-   *   - the embedding only feeds "find similar", which already copes with
-   *     pieces that have none, so it never stops a save.
-   * The tagging and the embedding are two separate calls to the vision
-   * model and neither needs the other, so they run side by side: that
-   * alone takes about a third off the wait.
+   *   - the embedding is not waited for at all. It is one modest signal in
+   *     "find similar", which already copes with pieces that have none, and
+   *     it was the slowest step of the save. It is worked out after the
+   *     piece is in the closet and added to the record when it arrives.
    *
    * Throws ClosetSaveError naming the step that failed.
    */
-  create: async (userId: string, data: any, onStage?: (stage: ClosetSaveStage) => void) => {
-    onStage?.('upload');
-    let imageUrl: string;
+  create: async (userId: string, data: any, onStage?: (stage: ClosetSaveStage) => void, given?: ClosetPhotoPrep) => {
+    const prep = given ?? prepareClosetPhoto(userId, Promise.resolve(data.imageBase64));
+    prep.hold();
     try {
-      imageUrl = await uploadImageToFirebase(data.imageBase64, userId);
-    } catch (error) {
-      throw new ClosetSaveError('upload', error);
-    }
+      onStage?.('reading');
+      const photo = await prep.read;
+      if (!photo.ok) throw new ClosetSaveError('reading', photo.error);
 
-    onStage?.('tagging');
-    // Both started now; each settles to a value or to null, never rejects.
-    let taggingProblem: unknown = null;
-    const tagging: Promise<any> = classifyGarmentImageFn({ imageUrl }).then(
-      result => {
-        const value = (result.data as any)?.data;
-        if (value && typeof value === 'object') return value;
-        taggingProblem = new Error('the tagging returned nothing');
-        return null;
-      },
-      error => {
-        taggingProblem = error;
-        return null;
+      onStage?.('upload');
+      const uploaded = await prep.upload;
+      if (!uploaded.ok) throw new ClosetSaveError('upload', uploaded.error);
+      const imageUrl = uploaded.value;
+
+      onStage?.('tagging');
+      const tagged = await prep.tagging;
+      let classification: any = tagged.ok ? tagged.value : null;
+      if (!classification) {
+        const cause = tagged.ok ? undefined : tagged.error;
+        // Nothing says what this piece is: not the model, not the member.
+        if (!data.category) throw new ClosetSaveError('tagging', cause);
+        console.error('Tagging failed; saving with the category the member chose:', cause);
+        classification = {};
       }
-    );
-    const embedding: Promise<number[] | undefined> = generateImageEmbeddingFn({ imageUrl }).then(
-      result => {
-        const value = (result.data as any)?.embedding;
-        return Array.isArray(value) && value.length ? value : undefined;
-      },
-      error => {
-        console.error('Embedding failed; saving the piece without one:', error);
-        return undefined;
+
+      // The member's explicit selections beat the AI's guess - the Add Item
+      // form promises "AI will detect if not selected", which means a
+      // selection is a correction, not a hint.
+      const itemData = {
+        imageUrl,
+        thumbnailUrl: imageUrl, // Could add thumbnail generation later
+        category: data.category || classification.category,
+        subcategory: classification.subcategory,
+        color: data.color || classification.color,
+        secondaryColors: classification.secondaryColors || [],
+        pattern: classification.pattern,
+        neckline: classification.neckline,
+        sleeveLength: classification.sleeveLength,
+        fitType: classification.fitType,
+        fabricTexture: classification.fabricTexture,
+        style: classification.style,
+        brand: data.brand || null,
+        seasons: classification.seasons || [],
+        tags: classification.tags || [],
+        notes: data.notes || null,
+        price: typeof data.price === 'number' ? data.price : null,
+      };
+
+      onStage?.('saving');
+      let item;
+      try {
+        item = await closetService.create(userId, itemData);
+      } catch (error) {
+        throw new ClosetSaveError('saving', error);
       }
-    );
 
-    let classification = await tagging;
-    if (!classification) {
-      // Nothing says what this piece is: not the model, not the member.
-      // Said at once - there is no point waiting on the embedding first.
-      if (!data.category) throw new ClosetSaveError('tagging', taggingProblem);
-      console.error('Tagging failed; saving with the category the member chose:', taggingProblem);
-      classification = {};
-    }
+      // After the piece is safely in the closet, and never waited for.
+      const itemId = item.id;
+      void generateImageEmbeddingFn({ imageUrl })
+        .then(result => {
+          const value = (result.data as any)?.embedding;
+          if (Array.isArray(value) && value.length) return closetService.update(itemId, { embedding: value } as any);
+          return undefined;
+        })
+        .catch(error => console.error('Embedding failed; the piece is saved without one:', error));
 
-    // The member's explicit selections beat the AI's guess - the Add Item
-    // form promises "AI will detect if not selected", which means a
-    // selection is a correction, not a hint.
-    const itemData = {
-      imageUrl,
-      thumbnailUrl: imageUrl, // Could add thumbnail generation later
-      category: data.category || classification.category,
-      subcategory: classification.subcategory,
-      color: data.color || classification.color,
-      secondaryColors: classification.secondaryColors || [],
-      pattern: classification.pattern,
-      neckline: classification.neckline,
-      sleeveLength: classification.sleeveLength,
-      fitType: classification.fitType,
-      fabricTexture: classification.fabricTexture,
-      style: classification.style,
-      brand: data.brand || null,
-      seasons: classification.seasons || [],
-      tags: classification.tags || [],
-      notes: data.notes || null,
-      price: typeof data.price === 'number' ? data.price : null,
-      // Left out entirely when there is none (Firestore drops undefined).
-      embedding: await embedding,
-    };
-
-    onStage?.('saving');
-    try {
-      const item = await closetService.create(userId, itemData);
       return { success: true, data: item };
     } catch (error) {
-      throw new ClosetSaveError('saving', error);
+      prep.release();
+      throw error;
     }
   },
 
   // Create item (alias for create)
-  createItem: async (data: any, onStage?: (stage: ClosetSaveStage) => void) => {
-    return closetAPI.create(getCurrentUserId(), data, onStage);
+  createItem: async (data: any, onStage?: (stage: ClosetSaveStage) => void, prep?: ClosetPhotoPrep) => {
+    return closetAPI.create(getCurrentUserId(), data, onStage, prep);
   },
 
   // Update item

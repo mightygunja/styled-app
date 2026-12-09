@@ -48,8 +48,13 @@ const ADJUSTMENTS: Array<{ id: Adjustment; label: string }> = [
   { id: 'flip', label: 'Mirror' },
 ];
 
-/** Longest edge kept on save. Enough for tagging and display; keeps uploads small. */
-const MAX_WIDTH = 1600;
+/**
+ * Width kept on save. 1200 is past what a phone shows the piece at and what
+ * the tagging model looks at; the 1600 used before made every upload about
+ * twice the size for nothing anyone could see, and the upload is the part
+ * of a save that a slow connection stretches.
+ */
+const MAX_WIDTH = 1200;
 
 function imageSize(uri: string): Promise<{ width: number; height: number } | null> {
   return new Promise(resolve => {
