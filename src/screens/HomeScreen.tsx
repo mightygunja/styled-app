@@ -537,68 +537,105 @@ export default function HomeScreen() {
   const lead = cards[0];
   const rest = cards.slice(1);
 
-  const leadBlock = lead ? (
-    <View style={[styles.leadBlock, { backgroundColor: lead.color }, isDesktop && styles.leadBlockWide]}>
+  // The lead trend is drawn from three parts - its photo, its heading and its
+  // pieces - arranged for the screen: stacked on a phone; on a wide screen the
+  // photo stands at the left and the heading and pieces fill the column
+  // beside it, so the block is one composed spread with no empty quarter.
+  const leadHeading = lead ? (
+    <>
+      <View style={[styles.leadHeadRow, isDesktop && styles.leadHeadRowWide]}>
+        <Text style={[styles.leadRank, isDesktop && styles.leadRankWide]}>01</Text>
+        <View style={styles.leadPill}>
+          <Text style={styles.leadPillText}>{trendMeta(lead.remix)}</Text>
+        </View>
+      </View>
+      <Text style={[styles.leadName, isDesktop && styles.leadNameWide]}>{lead.remix.trend.name}</Text>
+      <Text style={[styles.leadWhy, isDesktop && styles.leadWhyWide]} numberOfLines={3}>
+        {lead.why}
+      </Text>
+    </>
+  ) : null;
+
+  const leadPieces = lead ? (
+    <>
+      {lead.rail.length > 0 && (
+        <View style={[styles.leadPieces, isDesktop && styles.leadPiecesWide]}>
+          {lead.rail.slice(0, 3).map(product => (
+            <TouchableOpacity
+              key={product.id}
+              style={isDesktop ? styles.leadPieceWide : styles.leadPiece}
+              activeOpacity={0.85}
+              accessibilityRole="link"
+              accessibilityLabel={`${lead.remix.trend.name}: shop ${product.name} at its store`}
+              onPress={() => shopPiece(product.id, `trend: ${lead.remix.trend.name}`)}
+            >
+              <PiecePhoto product={product} style={styles.leadPiecePhoto} />
+              <Text style={styles.leadPieceName} numberOfLines={1}>
+                {product.name}
+              </Text>
+              <Text style={styles.leadPieceMeta} numberOfLines={1}>
+                {/* A real product says where it is sold; a curated stand-in
+                    has no one store to name. */}
+                {[!isStandIn(product) && product.retailer, product.price > 0 && `$${Math.round(product.price)}`]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
       <TouchableOpacity
-        style={isDesktop ? styles.leadTopWide : undefined}
+        style={[styles.leadAction, isDesktop && styles.leadActionWide]}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`See all the pieces for ${lead.remix.trend.name}`}
+        onPress={() => shopTrend(lead.remix)}
+      >
+        <Text style={[styles.leadActionText, { color: lead.color }]}>See all pieces</Text>
+        <Ionicons name="arrow-forward" size={16} color={lead.color} />
+      </TouchableOpacity>
+    </>
+  ) : null;
+
+  const leadBlock = !lead ? null : isDesktop ? (
+    <View style={[styles.leadBlock, styles.leadBlockWide, { backgroundColor: lead.color }]}>
+      {lead.cover && (
+        <TouchableOpacity
+          style={styles.leadPhotoColumnWide}
+          activeOpacity={0.9}
+          accessibilityRole="button"
+          accessibilityLabel={`Open the trend: ${lead.remix.trend.name}`}
+          onPress={() => openTrend(lead.remix)}
+        >
+          <PiecePhoto product={lead.cover.product} style={styles.leadPhotoWide} />
+        </TouchableOpacity>
+      )}
+      <View style={styles.leadSideWide}>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          accessibilityRole="button"
+          accessibilityLabel={`Open the trend: ${lead.remix.trend.name}`}
+          onPress={() => openTrend(lead.remix)}
+        >
+          {leadHeading}
+        </TouchableOpacity>
+        <View>{leadPieces}</View>
+      </View>
+    </View>
+  ) : (
+    <View style={[styles.leadBlock, { backgroundColor: lead.color }]}>
+      <TouchableOpacity
         activeOpacity={0.9}
         accessibilityRole="button"
         accessibilityLabel={`Open the trend: ${lead.remix.trend.name}`}
         onPress={() => openTrend(lead.remix)}
       >
         {lead.cover && <PiecePhoto product={lead.cover.product} style={styles.leadPhoto} />}
-        <View style={styles.leadHeadRow}>
-          <Text style={styles.leadRank}>01</Text>
-          <View style={styles.leadPill}>
-            <Text style={styles.leadPillText}>{trendMeta(lead.remix)}</Text>
-          </View>
-        </View>
-        <Text style={styles.leadName}>{lead.remix.trend.name}</Text>
-        <Text style={styles.leadWhy} numberOfLines={3}>
-          {lead.why}
-        </Text>
+        {leadHeading}
       </TouchableOpacity>
-
-      <View style={isDesktop ? styles.leadBottomWide : undefined}>
-        {lead.rail.length > 0 && (
-          <View style={styles.leadPieces}>
-            {lead.rail.slice(0, 3).map(product => (
-              <TouchableOpacity
-                key={product.id}
-                style={styles.leadPiece}
-                activeOpacity={0.85}
-                accessibilityRole="link"
-                accessibilityLabel={`${lead.remix.trend.name}: shop ${product.name} at its store`}
-                onPress={() => shopPiece(product.id, `trend: ${lead.remix.trend.name}`)}
-              >
-                <PiecePhoto product={product} style={styles.leadPiecePhoto} />
-                <Text style={styles.leadPieceName} numberOfLines={1}>
-                  {product.name}
-                </Text>
-                <Text style={styles.leadPieceMeta} numberOfLines={1}>
-                  {/* A real product says where it is sold; a curated stand-in
-                      has no one store to name. */}
-                  {[!isStandIn(product) && product.retailer, product.price > 0 && `$${Math.round(product.price)}`]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        <TouchableOpacity
-          style={styles.leadAction}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel={`See all the pieces for ${lead.remix.trend.name}`}
-          onPress={() => shopTrend(lead.remix)}
-        >
-          <Text style={[styles.leadActionText, { color: lead.color }]}>See all pieces</Text>
-          <Ionicons name="arrow-forward" size={16} color={lead.color} />
-        </TouchableOpacity>
-      </View>
+      {leadPieces}
     </View>
-  ) : null;
+  );
 
   const rowBlocks = rest.map((card, index) => (
     <TouchableOpacity
@@ -609,17 +646,25 @@ export default function HomeScreen() {
       accessibilityLabel={`Open the trend: ${card.remix.trend.name}`}
       onPress={() => openTrend(card.remix)}
     >
-      <View style={[styles.rowText, !!card.cover && styles.rowTextBesidePhoto]}>
+      <View
+        style={[
+          styles.rowText,
+          isDesktop && styles.rowTextWide,
+          !!card.cover && (isDesktop ? styles.rowTextBesidePhotoWide : styles.rowTextBesidePhoto),
+        ]}
+      >
         <Text style={styles.rowRank}>{String(index + 2).padStart(2, '0')}</Text>
         <Text style={styles.rowMeta}>{trendMeta(card.remix)}</Text>
-        <Text style={styles.rowName} numberOfLines={2}>
+        <Text style={[styles.rowName, isDesktop && styles.rowNameWide]} numberOfLines={2}>
           {card.remix.trend.name}
         </Text>
-        <Text style={styles.rowWhy} numberOfLines={2}>
+        <Text style={[styles.rowWhy, isDesktop && styles.rowWhyWide]} numberOfLines={2}>
           {card.why}
         </Text>
       </View>
-      {card.cover && <PiecePhoto product={card.cover.product} style={styles.rowPhoto} />}
+      {card.cover && (
+        <PiecePhoto product={card.cover.product} style={[styles.rowPhoto, isDesktop && styles.rowPhotoWide]} />
+      )}
     </TouchableOpacity>
   ));
 
@@ -636,7 +681,7 @@ export default function HomeScreen() {
   // Today's look, from the closet - or the way to start one.
   const closetCount = closetItems.length;
   const lookCard = (
-    <View style={styles.lookCard}>
+    <View style={[styles.lookCard, isDesktop && styles.lookCardWide]}>
       {teaser ? (
         <>
           <Text style={styles.lookEyebrow}>TODAY'S LOOK · FROM YOUR CLOSET</Text>
@@ -758,13 +803,13 @@ export default function HomeScreen() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={Boolean(refreshing)} onRefresh={handleRefresh} />}
       >
-        <View style={styles.hero}>
+        <View style={[styles.hero, isDesktop && styles.heroWide]}>
           <View style={styles.heroTopRow}>
             {/* Only a real reading earns a weather line - no invented 72°. */}
             <Text style={styles.placeLabel}>{weather ? placeLine(weather).toUpperCase() : dateLabel}</Text>
             {isDesktop && <View style={styles.heroTopRight}>{shortcuts}</View>}
           </View>
-          <Text style={styles.heroTitle}>
+          <Text style={[styles.heroTitle, isDesktop && styles.heroTitleWide]}>
             Your week in{' '}
             <Text style={styles.heroTitleAccent}>{trendCount === 1 ? 'one trend' : `${countWord} trends`}</Text>
           </Text>
@@ -999,6 +1044,13 @@ const styles = StyleSheet.create({
     lineHeight: 38,
     color: colors.ink,
   },
+  heroWide: {
+    paddingTop: 36,
+  },
+  heroTitleWide: {
+    fontSize: 52,
+    lineHeight: 58,
+  },
   heroTitleAccent: {
     fontFamily: fonts.serifItalic,
     color: colors.rust,
@@ -1092,19 +1144,59 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
   },
+  // ---- The lead trend on a wide screen: photo left, everything else beside it ----
   leadBlockWide: {
     flexDirection: 'row',
-    gap: 28,
-    padding: 24,
+    alignItems: 'stretch',
+    gap: 40,
+    padding: 28,
   },
-  // The photo's column is the narrower one on a wide screen, so a
-  // four-by-five photo stays within one screen's height.
-  leadTopWide: {
-    flex: 0.62,
+  // The photo takes the height of the column beside it, never less than a
+  // good portrait's worth, so the two columns always end on the same line.
+  leadPhotoColumnWide: {
+    width: 400,
+    minHeight: 520,
   },
-  leadBottomWide: {
+  leadPhotoWide: {
     flex: 1,
-    justifyContent: 'flex-end',
+    borderRadius: 14,
+  },
+  leadSideWide: {
+    flex: 1,
+    justifyContent: 'space-between',
+    gap: 32,
+    paddingVertical: 4,
+  },
+  leadHeadRowWide: {
+    justifyContent: 'flex-start',
+    gap: 20,
+  },
+  leadRankWide: {
+    fontSize: 88,
+    lineHeight: 92,
+  },
+  leadNameWide: {
+    fontSize: 48,
+    lineHeight: 54,
+    marginTop: 6,
+  },
+  leadWhyWide: {
+    fontSize: 17,
+    lineHeight: 26,
+    marginTop: 12,
+    maxWidth: 540,
+  },
+  leadPiecesWide: {
+    gap: 16,
+    marginTop: 0,
+  },
+  leadPieceWide: {
+    width: 156,
+  },
+  leadActionWide: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 32,
+    marginTop: 22,
   },
   // Four by five: close to the shape of the photos it holds, so a photo of
   // a person loses little and a photo of a product sits in it whole.
@@ -1195,11 +1287,13 @@ const styles = StyleSheet.create({
   },
 
   // ---- Trends two to five ----
+  // Two to a line on a wide screen, the same gap across as down.
   rowsWide: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     marginHorizontal: 20,
-    gap: 12,
+    marginTop: 16,
+    gap: 16,
   },
   rowBlock: {
     marginHorizontal: 20,
@@ -1211,8 +1305,29 @@ const styles = StyleSheet.create({
   },
   rowBlockWide: {
     marginHorizontal: 0,
-    width: '49%',
+    marginTop: 0,
+    minHeight: 220,
+    flexBasis: '48%',
     flexGrow: 1,
+  },
+  rowTextWide: {
+    paddingVertical: 24,
+    paddingHorizontal: 28,
+  },
+  rowTextBesidePhotoWide: {
+    marginRight: 210,
+  },
+  rowNameWide: {
+    fontSize: 28,
+    lineHeight: 33,
+  },
+  rowWhyWide: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 8,
+  },
+  rowPhotoWide: {
+    width: 210,
   },
   rowText: {
     paddingVertical: 16,
@@ -1311,6 +1426,10 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 20,
     backgroundColor: colors.espresso,
+  },
+  lookCardWide: {
+    marginTop: 16,
+    padding: 32,
   },
   lookEyebrow: {
     fontFamily: fonts.sansSemiBold,

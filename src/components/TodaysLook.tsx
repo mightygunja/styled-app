@@ -681,9 +681,12 @@ export default function TodaysLook({ closetKey }: Props) {
             <View style={styles.starterBanner}>
               <Text style={styles.starterEyebrow}>STARTING YOU OFF</Text>
               <Text style={styles.starterLine}>
-                Your closet is empty, so these looks are composed from the shop and matched to your
-                style profile. Tap a piece to open it at its store. Add your own pieces and I dress
-                you from your wardrobe instead.
+                {/* Said of the closet as it is: one with a few pieces in it is not "empty". */}
+                {closetItemsRef.current.length === 0
+                  ? 'Your closet is empty, so these looks are composed from the shop and matched to your style profile.'
+                  : 'Your closet needs a few more tops, bottoms or dresses before I can build a look from it, so these looks are composed from the shop and matched to your style profile.'}{' '}
+                Tap a piece to open it at its store. Add your own pieces and I dress you from your wardrobe
+                instead.
               </Text>
             </View>
           )}
@@ -727,19 +730,30 @@ export default function TodaysLook({ closetKey }: Props) {
               {starterRailBlock}
               {shopBannerBlock}
             </>
-          ) : isDesktop && !starterMode ? (
+          ) : isDesktop ? (
             // Desktop: the imagery holds the left column at editorial width;
             // the stylist's voice — note, gaps, actions, trend, shop — reads
-            // as a rail beside it instead of a scroll below it.
-            <View style={styles.lookSplit}>
-              <View style={styles.lookSplitImages}>{lookImagesBlock}</View>
-              <View style={styles.lookSplitAside}>
-                {noteBlock}
-                {gapBlock}
-                {actionBlock}
-                {shopBannerBlock}
+            // as a rail beside it instead of a scroll below it. A starter
+            // look is laid out the same way (one photo stretched across the
+            // whole page is not a layout), with the call to add pieces in the
+            // rail and the pieces to browse underneath.
+            <>
+              <View style={styles.lookSplit}>
+                <View style={styles.lookSplitImages}>{lookImagesBlock}</View>
+                <View style={styles.lookSplitAside}>
+                  {noteBlock}
+                  {gapBlock}
+                  {actionBlock}
+                  {starterMode ? addClosetBlock : shopBannerBlock}
+                </View>
               </View>
-            </View>
+              {starterMode && (
+                <>
+                  {starterRailBlock}
+                  {shopBannerBlock}
+                </>
+              )}
+            </>
           ) : (
             <>
               {lookImagesBlock}

@@ -48,6 +48,20 @@ export default function App() {
     affiliateImpressions.flush().catch(() => {});
   }, []);
 
+  // Web: once the app itself is on the page, drop the pre-rendered page's
+  // frozen stylesheet (scripts/prerender/merge.mjs puts it in the <head> so
+  // the static markup is styled before the bundle loads). It sits after the
+  // app's own stylesheet, so its base rules for a view - "display: flex",
+  // "background-color: transparent", "padding: 0" and the rest - beat any
+  // style the app has gained since the snapshot was taken. Entering through
+  // the landing page then showed a hidden view (display: none lost) and
+  // dropped new background colours. The static markup it styled is replaced
+  // by the app's first render, so nothing still needs it.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.getElementById('prerender-css')?.remove();
+  }, []);
+
   // Web: hide native scrollbars. Screens scroll inside centred columns, so
   // the browser would paint its scrollbar at the column edge — a bar floating
   // mid-page. Scrolling itself is untouched (wheel, trackpad, keys, touch);
