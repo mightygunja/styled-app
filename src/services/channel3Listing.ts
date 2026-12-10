@@ -100,13 +100,16 @@ const PRODUCT_ONLY = new Set(['hero', 'flat_lay', 'angle_view']);
  * instead; a product with neither is not shown. The same contract as the
  * catalogue's shared pieces: no person unless the person is known.
  */
-function cardPhoto(raw: RawChannel3Listing, own: 'woman' | 'man'): { url: string; description: string } | null {
+function cardPhoto(
+  raw: RawChannel3Listing,
+  own: 'woman' | 'man'
+): { url: string; description: string; alone: boolean } | null {
   const shot = raw.shot ? String(raw.shot) : null;
   if (https(raw.imageUrl) && ((shot && PRODUCT_ONLY.has(shot)) || raw.imageWho === own)) {
-    return { url: String(raw.imageUrl), description: String(raw.imageAlt || '') };
+    return { url: String(raw.imageUrl), description: String(raw.imageAlt || ''), alone: !!shot && PRODUCT_ONLY.has(shot) };
   }
   if (https(raw.productOnlyUrl || undefined)) {
-    return { url: String(raw.productOnlyUrl), description: String(raw.productOnlyAlt || '') };
+    return { url: String(raw.productOnlyUrl), description: String(raw.productOnlyAlt || ''), alone: true };
   }
   return null;
 }
@@ -181,6 +184,8 @@ export function acceptChannel3Listing(
     ...(original > price ? { originalPrice: original } : {}),
     currency: String(raw.currency || 'USD'),
     imageUrl: photo.url,
+    // What the photo is of, as the store's feed classifies it (see Product.photoShows).
+    photoShows: photo.alone ? 'alone' : 'worn',
     sourceUrl: String(raw.sourceUrl),
     inStock: raw.inStock !== false,
     condition: used ? 'secondhand' : 'new',

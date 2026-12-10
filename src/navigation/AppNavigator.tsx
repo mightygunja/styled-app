@@ -260,7 +260,9 @@ function MainTabs() {
       )}
       tabBar={props => <FloatingTabBar {...props} />}
     >
-      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarLabel: 'Home' }} />
+      {/* The route keeps its name (links, the guide and the audits know it as
+          Home); the tab says what is on it since Home became trend-led. */}
+      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarLabel: 'Trends' }} />
       <Tab.Screen name="Closet" component={ClosetScreen} options={{ tabBarLabel: 'Closet' }} />
       <Tab.Screen name="StyleProfile" component={StyleProfileScreen} options={{ tabBarLabel: 'Style' }} />
       <Tab.Screen name="StylistChat" component={StylingAssistantScreen} options={{ tabBarLabel: 'Chat' }} />

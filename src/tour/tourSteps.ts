@@ -8,9 +8,14 @@
  * says what to do, and the member does it: the tap goes through to the real
  * control, the real thing happens, and the guide moves on only when it has.
  *
- * In about two minutes a new member has: picked what today is and seen the
- * look for it, added a first piece to their closet with a photo, asked the
- * stylist a question, and opened the trend report.
+ * In about two minutes a new member has: re-sorted their week's trends and
+ * seen the pieces for them, added a first piece to their closet with a photo
+ * and opened today's look beside it, asked the stylist a question, and opened
+ * the trend report.
+ *
+ * (Until 2026-12-10 the guide began with "what is today?" and the look for
+ * it, on Home. Home is trend-led now and the look lives in the Closet tab,
+ * so the guide starts with the trends and meets the look where it lives.)
  *
  * Three kinds of step:
  *   'do'   - the lit control is live. The step ends when the app reports
@@ -73,17 +78,18 @@ export interface TourStep {
 }
 
 /** The guide's parts, in order. A card shows "2 OF 4 · YOUR FIRST PIECE". */
-export const TOUR_PARTS = ["TODAY'S LOOK", 'YOUR FIRST PIECE', 'YOUR STYLIST', "WHAT'S TRENDING"] as const;
+export const TOUR_PARTS = ['YOUR TRENDS', 'YOUR CLOSET', 'YOUR STYLIST', 'THE TREND REPORT'] as const;
 
 /**
  * Every control the guide can light, by id. A `tab.<Route>` id is registered
  * by the tab bar for each tab; the rest are marked where they are drawn.
  */
 export const TOUR_TARGET_IDS = [
-  'home.occasions',
+  'home.filters',
   'home.shop',
   'closet.add',
   'closet.first',
+  'closet.look',
   'add.photo',
   'add.save',
   'chat.ask',
@@ -128,7 +134,8 @@ export function tourTargetShowing(target: string, route: string | undefined): bo
  * the handler where the thing actually happens.
  */
 export const TOUR_SIGNALS = [
-  'home.occasion',
+  'home.filter',
+  'closet.look',
   'add.photo',
   'add.saved',
   'add.closed',
@@ -149,30 +156,30 @@ export const TOUR_STEPS: TourStep[] = [
     part: 0,
     target: null,
     title: 'Let me show you around',
-    body: 'I point, you tap. Four things, about two minutes: today’s look, your first piece, your stylist, and what is trending.',
+    body: 'I point, you tap. Four things, about two minutes: your trends, your first piece, your stylist, and the trend report.',
     cta: 'Start',
   },
 
-  // ---- 1. Today's look
+  // ---- 1. Your trends
   {
-    id: 'today',
+    id: 'ranked',
     kind: 'do',
     part: 1,
-    target: 'home.occasions',
-    title: 'What is today?',
-    body: 'Tap what you are dressing for. The look below is rebuilt for it.',
-    done: 'home.occasion',
+    target: 'home.filters',
+    title: 'Your week in trends',
+    body: 'Ranked for you: your answers, where you live, today’s weather. Tap one of these to see the list another way.',
+    done: 'home.filter',
     skip: { label: 'Skip this step' },
   },
   {
-    id: 'look',
+    id: 'pieces',
     kind: 'look',
     part: 1,
     target: null,
-    // At the top, so the look itself - further down the page - stays in view.
+    // At the top, so the list itself - further down the page - stays in view.
     dock: 'top',
-    title: 'Today’s look',
-    body: 'Scroll down: a full outfit for today. With an empty closet it is made of pieces to shop; add your clothes and it is made of yours.',
+    title: 'What each trend looks like',
+    body: 'Scroll down: every trend comes with pieces picked for you. Tap a piece and it opens at its store.',
     cta: 'Next',
   },
   {
@@ -204,7 +211,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'Add a piece',
     body: 'Tap + ADD. One piece is enough for now - anything you wear a lot.',
     done: 'at:AddClosetItem',
-    skip: { label: 'Not now', always: true, to: 'chat' },
+    skip: { label: 'Not now', always: true, to: 'outfit' },
   },
   {
     id: 'photo',
@@ -216,7 +223,7 @@ export const TOUR_STEPS: TourStep[] = [
     body: 'Tap here, take a photo or pick one you have, then tap Use photo. Laid flat or on a hanger works best.',
     done: 'add.photo',
     back: { on: 'add.closed', to: 'add' },
-    skip: { label: 'Not now', always: true, to: 'chat', go: { tab: 'Closet' } },
+    skip: { label: 'Not now', always: true, to: 'outfit', go: { tab: 'Closet' } },
   },
   {
     id: 'save',
@@ -228,7 +235,7 @@ export const TOUR_STEPS: TourStep[] = [
     body: 'That is all it needs: the colour and the kind of piece are worked out from the photo. Tap Save to closet.',
     done: 'add.saved',
     back: { on: 'add.closed', to: 'add' },
-    skip: { label: 'Not now', always: true, to: 'chat', go: { tab: 'Closet' } },
+    skip: { label: 'Not now', always: true, to: 'outfit', go: { tab: 'Closet' } },
   },
   {
     id: 'added',
@@ -237,6 +244,27 @@ export const TOUR_STEPS: TourStep[] = [
     target: 'closet.first',
     title: 'It is in your closet',
     body: 'Saved and tagged for you. Five pieces is enough for outfits made from your own clothes.',
+    cta: 'Next',
+  },
+  {
+    id: 'outfit',
+    kind: 'do',
+    part: 2,
+    target: 'closet.look',
+    title: 'Today’s look lives here',
+    body: 'An outfit for today, made from what is in your closet. Tap Today’s look.',
+    done: 'closet.look',
+    skip: { label: 'Skip this step' },
+  },
+  {
+    id: 'dressing',
+    kind: 'look',
+    part: 2,
+    target: null,
+    // At the bottom, clear of the occasion chips at the top of the view.
+    dock: 'bottom',
+    title: 'Pick the occasion',
+    body: 'Choose what you are dressing for and the look is rebuilt. With a small closet it is made of pieces to shop.',
     cta: 'Next',
   },
 
@@ -279,7 +307,7 @@ export const TOUR_STEPS: TourStep[] = [
     part: 4,
     target: 'tab.More',
     title: 'One last stop',
-    body: 'What is moving in fashion, fitted to you. Tap More.',
+    body: 'The whole report: every trend, and your way in from your own closet. Tap More.',
     done: 'at:More',
     skip: { label: 'Skip this step', go: { tab: 'More' } },
   },

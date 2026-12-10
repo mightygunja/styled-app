@@ -16,6 +16,12 @@ export const colors = {
    * The action colour: primary buttons and anything that says "tap me".
    */
   rust: '#8F4D35',
+  /**
+   * The brand's dark brown. Long used as a literal on the onboarding screens;
+   * named here (2026-12-10) when the owner asked for it as the ground of the
+   * "Today's look" card.
+   */
+  espresso: '#2B1F1A',
   ink: '#1C1C1C',
   card: '#FFFFFF',
   hair: 'rgba(28, 28, 28, 0.08)',

@@ -18,6 +18,13 @@ export interface Product {
   originalPrice?: number; // present + higher than price => on sale
   currency: string; // ISO 4217, e.g. "USD"
   imageUrl: string;
+  /**
+   * What `imageUrl` is a photo of, when the source says: the piece by itself
+   * ('alone') or a person wearing it ('worn'). Set for live store listings,
+   * whose feed classifies every photo. Absent for the curated catalogue,
+   * whose photos are described in data/photoTags.ts instead.
+   */
+  photoShows?: 'alone' | 'worn';
   color?: string;
   sizeRange?: string[];
   styleTags?: string[]; // e.g. ["minimalist", "classic"], matched against styleArchetypes

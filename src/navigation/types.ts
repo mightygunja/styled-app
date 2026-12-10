@@ -49,7 +49,8 @@ export type RootStackParamList = {
   SmartRecommendations: undefined;
   StylingAssistant: undefined;
   SmartSearch: undefined;
-  TrendInsights: undefined;
+  /** `trendId` opens the report scrolled to that trend (Home's trend blocks). */
+  TrendInsights: { trendId?: string } | undefined;
   ClosetOrganization: undefined;
   Sustainability: undefined;
   CarbonCalculator: undefined;
@@ -167,7 +168,8 @@ export type RootStackParamList = {
 
 export type MainTabParamList = {
   Home: undefined;
-  Closet: undefined;
+  /** `view` opens the tab on today's look or on the pieces (Home's "Open in Closet"). */
+  Closet: { view?: 'look' | 'pieces' } | undefined;
   StyleProfile: undefined;
   StylistChat: undefined;
   More: undefined;

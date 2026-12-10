@@ -41,7 +41,7 @@ import {
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { Item } from '../types';
@@ -108,6 +108,25 @@ export default function TrendInsightsScreen() {
   // for a finished search, never while the user is still typing.
   const [placeSearchedFor, setPlaceSearchedFor] = useState('');
   const [placeError, setPlaceError] = useState<string | null>(null);
+
+  // Home's trend blocks open the report AT a trend. The report keeps its own
+  // order (it is the same ranking Home shows); the page is simply scrolled to
+  // that trend's card once the card has been laid out. For a short while
+  // after, the card is followed if what is above it changes height (the
+  // trend-path photo arriving, the AI read replacing a line) - unless the
+  // reader has started scrolling, which ends it at once.
+  const route = useRoute<RouteProp<RootStackParamList, 'TrendInsights'>>();
+  const focusTrendId = route.params?.trendId;
+  const scrollRef = useRef<ScrollView>(null);
+  const followRef = useRef<{ id: string; until: number } | null>(null);
+  useEffect(() => {
+    followRef.current = focusTrendId ? { id: focusTrendId, until: Date.now() + 4000 } : null;
+  }, [focusTrendId]);
+  const onCardLayout = (trendId: string, y: number) => {
+    const follow = followRef.current;
+    if (!follow || follow.id !== trendId || Date.now() > follow.until) return;
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: false });
+  };
 
   // Set once a report has painted: coming back from a product or the Shop
   // refreshes in place instead of swapping the whole report for a spinner and
@@ -383,7 +402,14 @@ export default function TrendInsightsScreen() {
       <View style={styles.header}>
         <BackButton />
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={() => {
+          followRef.current = null;
+        }}
+      >
         <Text style={styles.eyebrow}>THE TREND REPORT</Text>
         <Text style={styles.title}>What's moving right now</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
@@ -545,7 +571,11 @@ export default function TrendInsightsScreen() {
             const rail = mergeRail(liveRails.get(trend.id) ?? [], trendLooks.get(trend.id) ?? [], RAIL_LIMIT);
             const otherPlaces = (trend.regions ?? []).filter(r => r !== trend.region).slice(0, 3);
             return (
-              <View key={trend.id} style={styles.trendCard}>
+              <View
+                key={trend.id}
+                style={styles.trendCard}
+                onLayout={event => onCardLayout(trend.id, event.nativeEvent.layout.y)}
+              >
                 <View style={styles.trendTopRow}>
                   <Text style={styles.rank}>{String(index + 1).padStart(2, '0')}</Text>
                   <Text style={styles.trendMeta}>

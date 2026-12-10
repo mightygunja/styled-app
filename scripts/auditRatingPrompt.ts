@@ -76,7 +76,8 @@ check(/queue = queue\.then\(work, work\)\.catch\(\(\) => \{\}\);/.test(service) 
 console.log('# Where');
 const home = read('src/screens/HomeScreen.tsx');
 check(/const timer = setTimeout\(\(\) => \{\s*\n\s*ratingPrompt\.onHome\(\);\s*\n\s*\}, 2500\);\s*\n\s*return \(\) => clearTimeout\(timer\);/.test(home), 'the ask waits for a quiet arrival on Home, after a pause, and is dropped if the member has already moved on');
-const counted = ['src/screens/HomeScreen.tsx', 'src/screens/AddClosetItemScreen.tsx', 'src/screens/OutfitBuilderScreen.tsx', 'src/screens/SmartOutfitBuilderScreen.tsx'];
+// A look is saved from Today's look, which moved from Home to the Closet tab (2026-12-10).
+const counted = ['src/components/TodaysLook.tsx', 'src/screens/AddClosetItemScreen.tsx', 'src/screens/OutfitBuilderScreen.tsx', 'src/screens/SmartOutfitBuilderScreen.tsx'];
 check(counted.every(file => /ratingPrompt\.goodMoment\(\);/.test(read(file)) && /import \{ ratingPrompt \} from '\.\.\/services\/ratingPrompt';/.test(read(file))), 'a look saved, an outfit built and a piece added each count as something gone right');
 const asks = ['src/screens', 'src/components', 'src/navigation'].flatMap(dir =>
   (fs.readdirSync(path.join(__dirname, '..', dir), { recursive: true }) as string[])

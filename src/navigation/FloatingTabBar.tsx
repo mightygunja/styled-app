@@ -12,7 +12,7 @@ import type { TourTargetId } from '../tour/tourSteps';
 // so it can't silently fail to render on a device/build where a blur native
 // module doesn't resolve - a plain View + shadow always paints something.
 const TAB_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
-  Home: 'home-outline',
+  Home: 'trending-up-outline',
   Closet: 'shirt-outline',
   StyleProfile: 'sparkles-outline',
   StylistChat: 'chatbubble-ellipses-outline',
@@ -20,7 +20,7 @@ const TAB_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 };
 
 const TAB_ICON_ACTIVE: Record<string, keyof typeof Ionicons.glyphMap> = {
-  Home: 'home',
+  Home: 'trending-up',
   Closet: 'shirt',
   StyleProfile: 'sparkles',
   StylistChat: 'chatbubble-ellipses',
@@ -187,7 +187,12 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   tab: {
-    flex: 1,
+    // Each tab is as wide as its own icon and word, and the spare room is
+    // shared out. Five equal fifths cut the longer words short on a phone
+    // ("Clos...", and "Tren..." once Home's tab became Trends).
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

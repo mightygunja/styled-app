@@ -147,10 +147,11 @@ const tabBar = read('src/navigation/FloatingTabBar.tsx');
 check((tabBar.match(/ref=\{tourRef\(`tab\.\$\{route\.name\}`/g) || []).length === 2, 'both tab bar layouts (phone pill, desktop header) register every tab');
 
 const sources: Record<string, string> = {
-  'home.occasions': 'src/screens/HomeScreen.tsx',
+  'home.filters': 'src/screens/HomeScreen.tsx',
   'home.shop': 'src/screens/HomeScreen.tsx',
   'closet.add': 'src/screens/ClosetScreen.tsx',
   'closet.first': 'src/screens/ClosetScreen.tsx',
+  'closet.look': 'src/screens/ClosetScreen.tsx',
   'add.photo': 'src/screens/AddClosetItemScreen.tsx',
   'add.save': 'src/screens/AddClosetItemScreen.tsx',
   'chat.ask': 'src/screens/StylingAssistantScreen.tsx',
@@ -191,7 +192,8 @@ check(TOUR_STEPS.some(s => s.id === 'trends' && s.target === 'more.trends'), 'th
 // ---- 3. The signals are really sent ----
 console.log('# Signals');
 const senders: Record<string, string> = {
-  'home.occasion': 'src/screens/HomeScreen.tsx',
+  'home.filter': 'src/screens/HomeScreen.tsx',
+  'closet.look': 'src/screens/ClosetScreen.tsx',
   'add.photo': 'src/screens/AddClosetItemScreen.tsx',
   'add.saved': 'src/screens/AddClosetItemScreen.tsx',
   'add.closed': 'src/screens/AddClosetItemScreen.tsx',

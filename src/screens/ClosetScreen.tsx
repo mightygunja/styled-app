@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, RefreshControl, TextInput, Animated, FlatList } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, RefreshControl, TextInput, Animated, FlatList, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/types';
+import { RootStackParamList, MainTabParamList } from '../navigation/types';
 import { getCurrentUserId, closetAPI } from '../services/api';
 import ClosetStats from '../components/ClosetStats';
 import { fadeIn } from '../utils/animations';
 import { ClosetGridSkeleton } from '../components/ClosetItemSkeleton';
-import { tourRef } from '../tour/Tour';
+import { tourRef, tourSignal } from '../tour/Tour';
+import TodaysLook from '../components/TodaysLook';
 import { invalidateUserDataCaches } from '../services/firestore';
 import { useWardrobeFocus } from '../hooks/useWardrobeFocus';
 import { categoryOffered } from '../services/departmentFit';
@@ -40,8 +41,24 @@ const CATEGORIES = [
   { id: 'bags', label: 'Bags' },
 ];
 
+/**
+ * The Closet tab has two views of the same clothes: today's look, built
+ * from them, and the pieces themselves. The look used to be Home's main
+ * content; it moved here when Home became trend-led (owner's call,
+ * 2026-12-10), so the recommendation and the wardrobe it is made from - and
+ * the way to add to it - are one tab.
+ */
+type ClosetView = 'look' | 'pieces';
+
 export default function ClosetScreen() {
   const navigation = useNavigation<NavigationProp>();
+  const route = useRoute<RouteProp<MainTabParamList, 'Closet'>>();
+  // The tab opens on today's look: it is what the closet is for. A piece
+  // just added switches to the pieces, so the member sees it land.
+  const [view, setView] = useState<ClosetView>('look');
+  // null until the closet has been read once, so the first read is not
+  // mistaken for "pieces were added".
+  const knownCountRef = useRef<number | null>(null);
   const gridColumns = useGridColumns();
   const [items, setItems] = useState<ClosetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,8 +88,12 @@ export default function ClosetScreen() {
       // Fetch the full closet once - category switching below is a pure client-side
       // filter over `items`, so tapping a tab never needs another round trip.
       const response = await closetAPI.getItems(getCurrentUserId());
-      setItems(response.data as any);
+      const loaded = (response.data as any[]) || [];
+      setItems(loaded as any);
       setLoadError(false);
+      // Came back with more pieces than before: show them.
+      if (knownCountRef.current !== null && loaded.length > knownCountRef.current) setView('pieces');
+      knownCountRef.current = loaded.length;
       if (!refreshing) fadeIn(fadeAnim, 300).start();
     } catch (error) {
       console.error('Error fetching closet items:', error);
@@ -97,6 +118,26 @@ export default function ClosetScreen() {
     setLoading(true);
     fetchClosetItems();
   };
+
+  // Home's "Open in Closet" (and any link) can name the view to open on. The
+  // request is used once and cleared, so a later visit to the tab is not
+  // dragged back to it.
+  const requestedView = route.params?.view;
+  useEffect(() => {
+    if (!requestedView) return;
+    setView(requestedView);
+    (navigation as any).setParams({ view: undefined });
+  }, [requestedView, navigation]);
+
+  const showLook = () => {
+    setView('look');
+    // The first-run guide's "today's look" step ends here (no-op otherwise).
+    tourSignal('closet.look');
+  };
+
+  // Changes when the closet's contents do, so today's look is rebuilt with a
+  // piece that was just added (see TodaysLook's closetKey).
+  const closetKey = items.map(item => item.id).sort().join(',');
 
   const wardrobeFocus = useWardrobeFocus();
   const handleAddItem = () =>navigation.navigate('AddClosetItem');
@@ -200,8 +241,49 @@ export default function ClosetScreen() {
             <Text style={[styles.actionChipText, showStats && styles.actionChipTextActive]}>Stats</Text>
           </TouchableOpacity>
         </ScrollView>
+
+        {/* The two views of the closet. */}
+        <View style={styles.viewSwitch} accessibilityRole="tablist">
+          <TouchableOpacity
+            ref={tourRef('closet.look')}
+            style={[styles.viewTab, view === 'look' && styles.viewTabActive]}
+            onPress={showLook}
+            activeOpacity={0.85}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: view === 'look' }}
+            accessibilityLabel="Today's look, from your closet"
+          >
+            <Text style={[styles.viewTabText, view === 'look' && styles.viewTabTextActive]}>TODAY'S LOOK</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.viewTab, view === 'pieces' && styles.viewTabActive]}
+            onPress={() => setView('pieces')}
+            activeOpacity={0.85}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: view === 'pieces' }}
+            accessibilityLabel="My closet: the pieces you own"
+          >
+            <Text style={[styles.viewTabText, view === 'pieces' && styles.viewTabTextActive]}>MY CLOSET</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
+      {/* Today's look stays mounted behind the pieces, so going back to it is
+          instant and keeps the occasion, the look and any swaps as they were.
+          It waits for the closet to be read once, so it is built one time. */}
+      {loading ? (
+        view === 'look' && (
+          <View style={styles.lookWaiting}>
+            <ActivityIndicator size="large" color={colors.ink} />
+          </View>
+        )
+      ) : (
+        <View style={[styles.lookView, view !== 'look' && styles.hiddenView]}>
+          <TodaysLook closetKey={closetKey} />
+        </View>
+      )}
+
+      <View style={[styles.piecesView, view !== 'pieces' && styles.hiddenView]}>
       <View style={styles.searchContainer}>
         <TextInput
           style={styles.searchInput}
@@ -362,6 +444,7 @@ export default function ClosetScreen() {
           }}
         />
       )}
+      </View>
 
       <TouchableOpacity
         style={styles.fab}
@@ -458,6 +541,47 @@ const styles = StyleSheet.create({
   },
   actionChipTextActive: {
     color: colors.card,
+  },
+  // The switch between the two views: one capsule, the chosen half filled.
+  viewSwitch: {
+    flexDirection: 'row',
+    marginTop: 14,
+    padding: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.sand,
+  },
+  viewTab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.full,
+  },
+  viewTabActive: {
+    backgroundColor: colors.espresso,
+  },
+  viewTabText: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    color: colors.tobacco,
+  },
+  viewTabTextActive: {
+    color: colors.bone,
+  },
+  lookView: {
+    flex: 1,
+  },
+  lookWaiting: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  piecesView: {
+    flex: 1,
+  },
+  hiddenView: {
+    display: 'none',
   },
   statsContainer: {
     paddingHorizontal: 16,
