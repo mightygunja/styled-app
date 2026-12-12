@@ -15,7 +15,7 @@ import { invalidateUserDataCaches } from '../services/firestore';
 import { useWardrobeFocus } from '../hooks/useWardrobeFocus';
 import { categoryOffered } from '../services/departmentFit';
 import { colors, radius, fonts, type as textType } from '../theme/designSystem';
-import { useGridColumns, padToColumns, isGridSpacer, gridItemWidth } from '../theme/responsive';
+import { useGridColumns, padToColumns, isGridSpacer, gridItemWidth, useIsDesktopWeb } from '../theme/responsive';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -60,6 +60,7 @@ export default function ClosetScreen() {
   // mistaken for "pieces were added".
   const knownCountRef = useRef<number | null>(null);
   const gridColumns = useGridColumns();
+  const isDesktop = useIsDesktopWeb();
   const [items, setItems] = useState<ClosetItem[]>([]);
   const [loading, setLoading] = useState(true);
   // A failed fetch is not an empty closet - it gets its own retry state.
@@ -184,30 +185,24 @@ export default function ClosetScreen() {
   const totalWears = items.reduce((sum, item) =>sum + (item.wornCount || 0), 0);
   const avgWearsPerPiece = items.length >0 ? (totalWears / items.length).toFixed(1) : '0';
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <View>
-            <Text style={styles.sectionLabel}>YOUR CLOSET</Text>
-            <Text style={styles.title}>
-              <Text style={styles.titleAccent}>{loadError && items.length === 0 ? '–' : items.length}</Text> pieces
-            </Text>
-          </View>
-          <TouchableOpacity
-            ref={tourRef('closet.add')}
-            style={styles.addButton}
-            onPress={handleAddItem}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.addButtonText}>+ ADD</Text>
-          </TouchableOpacity>
-        </View>
-        {/* wornCount is a lifetime counter, so the copy claims no more than that. */}
-        {items.length >0 && (
-          <Text style={styles.insightLine}>Worn on average <Text style={styles.insightAccent}>{avgWearsPerPiece}×</Text> per piece so far.
-          </Text>
-        )}
+  const sortLabel = sortBy === 'date' ? 'NEWEST' : sortBy === 'worn' ? 'MOST WORN' : 'CATEGORY';
+  const cycleSort = () => setSortBy(sortBy === 'date' ? 'worn' : sortBy === 'worn' ? 'category' : 'date');
+
+  /**
+   * The head of the My closet view: the tools for the closet, the search and
+   * the category tabs. It is the first thing IN the list, not a fixed band
+   * above it, so on a phone the pieces get the whole screen once the member
+   * starts to scroll. (All of this used to sit in the screen's fixed header,
+   * above both views: seven rows before the first piece.)
+   */
+  const piecesHeader = (inList: boolean) => (
+    <View style={inList ? styles.piecesHeaderInList : undefined}>
+      {/* wornCount is a lifetime counter, so the copy claims no more than that. */}
+      {items.length > 0 && (
+        <Text style={styles.insightLine}>
+          Worn on average <Text style={styles.insightAccent}>{avgWearsPerPiece}×</Text> per piece so far.
+        </Text>
+      )}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -241,9 +236,81 @@ export default function ClosetScreen() {
             <Text style={[styles.actionChipText, showStats && styles.actionChipTextActive]}>Stats</Text>
           </TouchableOpacity>
         </ScrollView>
+      <View style={styles.searchRow}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search by category, brand, or color..."
+          placeholderTextColor={colors.inkFaint}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          clearButtonMode="while-editing"
+        />
+        {/* One control for the order instead of a row of three chips. */}
+        <TouchableOpacity
+          style={styles.sortCycle}
+          onPress={cycleSort}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={`Sorted by ${sortLabel.toLowerCase()}. Tap to change the order.`}
+        >
+          <Ionicons name="swap-vertical" size={14} color={colors.ink} />
+          <Text style={styles.sortCycleText}>{sortLabel}</Text>
+        </TouchableOpacity>
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.categoryScroll}
+        contentContainerStyle={styles.categoryContainer}
+      >
+        {CATEGORIES.filter(category =>
+          categoryOffered(category.id, wardrobeFocus, items.some(item => item.category === 'dresses'))
+        ).map(category => (
+          <TouchableOpacity
+            key={category.id}
+            style={[styles.categoryTab, selectedCategory === category.id && styles.categoryTabActive]}
+            onPress={() =>setSelectedCategory(category.id)}
+          >
+            <Text style={[styles.categoryText, selectedCategory === category.id && styles.categoryTextActive]}>
+              {category.label.toUpperCase()}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+      {showStats && items.length > 0 ? (
+        <View style={styles.statsContainer}>
+          <ClosetStats
+            totalItems={items.length}
+            itemsByCategory={itemsByCategory}
+            mostWornItems={mostWornItems}
+            leastWornItems={leastWornItems}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
 
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View>
+            <Text style={styles.sectionLabel}>YOUR CLOSET</Text>
+            <Text style={styles.title}>
+              <Text style={styles.titleAccent}>{loadError && items.length === 0 ? '–' : items.length}</Text> pieces
+            </Text>
+          </View>
+          <TouchableOpacity
+            ref={tourRef('closet.add')}
+            style={styles.addButton}
+            onPress={handleAddItem}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.addButtonText}>+ ADD</Text>
+          </TouchableOpacity>
+        </View>
         {/* The two views of the closet. */}
-        <View style={styles.viewSwitch} accessibilityRole="tablist">
+        <View style={[styles.viewSwitch, isDesktop && styles.viewSwitchWide]} accessibilityRole="tablist">
           <TouchableOpacity
             ref={tourRef('closet.look')}
             style={[styles.viewTab, view === 'look' && styles.viewTabActive]}
@@ -284,53 +351,9 @@ export default function ClosetScreen() {
       )}
 
       <View style={[styles.piecesView, view !== 'pieces' && styles.hiddenView]}>
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search by category, brand, or color..."
-          placeholderTextColor={colors.inkFaint}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          clearButtonMode="while-editing"
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sortScroll}>
-          {(['date', 'worn', 'category'] as const).map(key => (
-            <TouchableOpacity
-              key={key}
-              style={[styles.sortButton, sortBy === key && styles.sortButtonActive]}
-              onPress={() =>setSortBy(key)}
-            >
-              <Text style={[styles.sortButtonText, sortBy === key && styles.sortButtonTextActive]}>
-                {key === 'date' ? 'NEWEST' : key === 'worn' ? 'MOST WORN' : 'CATEGORY'}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.categoryScroll}
-        contentContainerStyle={styles.categoryContainer}
-      >
-        {CATEGORIES.filter(category =>
-          categoryOffered(category.id, wardrobeFocus, items.some(item => item.category === 'dresses'))
-        ).map(category => (
-          <TouchableOpacity
-            key={category.id}
-            style={[styles.categoryTab, selectedCategory === category.id && styles.categoryTabActive]}
-            onPress={() =>setSelectedCategory(category.id)}
-          >
-            <Text style={[styles.categoryText, selectedCategory === category.id && styles.categoryTextActive]}>
-              {category.label.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
       {loading ? (
         <ScrollView style={styles.content}>
+          {piecesHeader(false)}
           <ClosetGridSkeleton count={6} />
         </ScrollView>
       ) : (
@@ -349,18 +372,7 @@ export default function ClosetScreen() {
           initialNumToRender={8}
           maxToRenderPerBatch={8}
           windowSize={7}
-          ListHeaderComponent={
-            showStats && items.length >0 ? (
-              <View style={styles.statsContainer}>
-                <ClosetStats
-                  totalItems={items.length}
-                  itemsByCategory={itemsByCategory}
-                  mostWornItems={mostWornItems}
-                  leastWornItems={leastWornItems}
-                />
-              </View>
-            ) : null
-          }
+          ListHeaderComponent={piecesHeader(true)}
           ListEmptyComponent={
             loadError ? (
               <TouchableOpacity
@@ -446,15 +458,19 @@ export default function ClosetScreen() {
       )}
       </View>
 
-      <TouchableOpacity
-        style={styles.fab}
-        onPress={handleAddItem}
-        activeOpacity={0.85}
-        accessibilityRole="button"
-        accessibilityLabel="Add an item to your closet"
-      >
-        <Ionicons name="add" size={28} color={colors.bone} />
-      </TouchableOpacity>
+      {/* The round add button belongs to the pieces. Over today's look it only
+          covered the photos; "+ ADD" in the header is there in both views. */}
+      {view === 'pieces' && (
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={handleAddItem}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Add an item to your closet"
+        >
+          <Ionicons name="add" size={28} color={colors.bone} />
+        </TouchableOpacity>
+      )}
     </SafeAreaView>
   );
 }
@@ -464,10 +480,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bone,
   },
+  // The fixed part of the screen: the count, "+ ADD" and the switch. Nothing else.
   header: {
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.hair,
   },
   headerTop: {
     flexDirection: 'row',
@@ -505,19 +524,21 @@ const styles = StyleSheet.create({
     ...textType.body,
     fontSize: 13,
     color: colors.inkMuted,
-    marginTop: 10,
+    marginTop: 14,
+    paddingHorizontal: 20,
   },
   insightAccent: {
     fontFamily: fonts.sansSemiBold,
     color: colors.ink,
   },
   headerActionScroll: {
-    marginTop: 14,
+    marginTop: 12,
+    flexGrow: 0,
   },
   headerActionRow: {
     flexDirection: 'row',
     gap: 8,
-    paddingRight: 4,
+    paddingHorizontal: 20,
   },
   actionChip: {
     borderRadius: radius.full,
@@ -549,6 +570,11 @@ const styles = StyleSheet.create({
     padding: 3,
     borderRadius: radius.full,
     backgroundColor: colors.sand,
+  },
+  // On a wide screen the switch is a control, not a banner across the page.
+  viewSwitchWide: {
+    alignSelf: 'flex-start',
+    width: 440,
   },
   viewTab: {
     flex: 1,
@@ -589,12 +615,23 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.hair,
   },
-  searchContainer: {
+  // Inside the list the head runs edge to edge: it cancels the grid's own
+  // padding (gridContent) and puts the same gap back under itself.
+  piecesHeaderInList: {
+    marginHorizontal: -16,
+    marginTop: -16,
+    marginBottom: 16,
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingTop: 14,
+    paddingBottom: 4,
   },
   searchInput: {
+    flex: 1,
     borderRadius: radius.md,
     backgroundColor: colors.card,
     paddingHorizontal: 14,
@@ -603,33 +640,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     borderWidth: 1,
     borderColor: colors.hair,
-    marginBottom: 10,
     color: colors.ink,
   },
-  sortScroll: {
+  sortCycle: {
     flexDirection: 'row',
-  },
-  sortButton: {
-    borderRadius: radius.full,
+    alignItems: 'center',
+    gap: 6,
+    height: 44,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: 'transparent',
-    marginRight: 8,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.hair,
+    backgroundColor: colors.card,
   },
-  sortButtonActive: {
-    backgroundColor: colors.ink,
-    borderColor: colors.ink,
-  },
-  sortButtonText: {
-    fontFamily: fonts.sansMedium,
+  sortCycleText: {
+    fontFamily: fonts.sansSemiBold,
     fontSize: 10,
     letterSpacing: 1.2,
     color: colors.ink,
-  },
-  sortButtonTextActive: {
-    color: colors.bone,
   },
   categoryScroll: {
     flexGrow: 0,
