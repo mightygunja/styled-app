@@ -12,9 +12,12 @@ import {
   Shelf,
   KeptSearch,
   SHELF_DEPARTMENTS,
+  KEPT_UPKEEP_AFTER_MS,
+  keptAskedDue,
   keptDocId,
-  keptFresh,
   keptQuery,
+  keptServable,
+  keptUpkeepOrder,
   refreshKept,
   channel3Filters,
   mapChannel3Product,
@@ -3865,10 +3868,16 @@ export const getChannel3Product = functions
  * Real products for a trend's key pieces: one call for a whole page of
  * trends. `queries` are garment phrases ("track jacket", "chelsea boot");
  * each is answered from its kept record (functions/src/channel3.ts), which
- * costs a credit to find once a month and nothing to read. Records that
- * need refreshing are refreshed here, a few at a time, until the time
- * allowed runs out; whatever is not ready is simply absent from the answer
- * and will be there on the next visit.
+ * costs a credit to find once a month and nothing to read.
+ *
+ * A record that can be shown is answered as it stands, at once: keeping the
+ * records fresh is refreshChannel3Kept's work, on a timer, not something a
+ * member waits for. Only a phrase with nothing showable behind it - never
+ * asked for before, or left untouched for days - is fetched here, a few at
+ * a time, until the time allowed runs out; whatever is not ready is simply
+ * absent from the answer and will be there on the next visit. And a page
+ * that asks with `quick` is not held up even by those: it gets what there
+ * is and comes back for the rest.
  */
 const KEPT_QUERIES_PER_CALL = 40;
 const KEPT_TIME_ALLOWED_MS = 20 * 1000;
@@ -3902,10 +3911,13 @@ export const searchChannel3Kept = functions
       const snaps = await db.getAll(...refs);
       const results: Record<string, Channel3Row[]> = {};
       const stale: Array<{ query: string; index: number; previous: KeptSearch | null }> = [];
+      const asked: number[] = [];
       snaps.forEach((snap, index) => {
         const kept = snap.exists ? (snap.data() as KeptSearch) : null;
-        if (keptFresh(kept, started)) results[queries[index]] = (kept as KeptSearch).products;
-        else stale.push({ query: queries[index], index, previous: kept });
+        if (keptServable(kept, started)) {
+          results[queries[index]] = (kept as KeptSearch).products;
+          if (keptAskedDue(kept, started)) asked.push(index);
+        } else stale.push({ query: queries[index], index, previous: kept });
       });
 
       // Who may cause a search (a credit). A signed-in member: any piece of
@@ -3929,6 +3941,35 @@ export const searchChannel3Kept = functions
         product: (id: string) => channel3ProductById(apiKey, id).catch(() => null),
         now: () => Date.now(),
       };
+      // Whose asking keeps a phrase in the upkeep (and so, once a month, costs
+      // its search): the same people who may cause a search above.
+      const counts = (query: string) => signedIn || mayOpen.has(query);
+      // "Somebody asked for this", noted at most once a day per phrase. It
+      // runs beside the fetching below and is waited for before answering;
+      // if it cannot be written the answer is no worse for it.
+      const toMark = asked.filter(index => counts(queries[index]));
+      const marked =
+        toMark.length === 0
+          ? Promise.resolve()
+          : (() => {
+              const batch = db.batch();
+              toMark.forEach(index => batch.update(refs[index], { askedAt: started }));
+              return batch
+                .commit()
+                .then(() => undefined)
+                .catch(error => console.error('Channel3 kept searches: could not note what was asked for', error));
+            })();
+
+      // A page's first request asks for a quick answer: what can be shown
+      // now, at once, and a count of what could not. It asks again for the
+      // rest, and that second request is the one that waits for the stores.
+      // (With nothing to show at all there is nothing to be quick with, and
+      // the fetching starts on this request.)
+      if (data?.quick === true && stale.length > 0 && Object.keys(results).length > 0) {
+        await marked;
+        return { results, department, pending: stale.length };
+      }
+
       // Three at a time: quick enough for a page of trends, slow enough for
       // Channel3's ten-a-second limit.
       let pending = 0;
@@ -3942,7 +3983,9 @@ export const searchChannel3Kept = functions
             try {
               const next = await refreshKept(entry.previous, department, entry.query, deps);
               if (!next) return;
-              if (next !== entry.previous) await refs[entry.index].set(next);
+              if (next !== entry.previous) {
+                await refs[entry.index].set(counts(entry.query) ? { ...next, askedAt: started } : next);
+              }
               results[entry.query] = next.products;
             } catch (error) {
               console.error(`Channel3 kept search "${entry.query}" failed:`, error);
@@ -3950,10 +3993,88 @@ export const searchChannel3Kept = functions
           })
         );
       }
+      await marked;
       return { results, department, pending };
     } catch (error: any) {
       console.error('Error reading Channel3 kept searches:', error);
       throw new functions.https.HttpsError('internal', error.message);
+    }
+  });
+
+/**
+ * Keeps the trend pieces' records fresh, so that no member's page waits for
+ * it. Every four hours (between the shelves' own runs, which talk to the
+ * same stores): each record somebody has asked for in the last three weeks
+ * whose snapshot is more than six hours old is re-read by id - free - and,
+ * once a month, searched again (the one credit its page would have spent
+ * anyway). Longest-waiting first, three at a time, until the time allowed
+ * runs out; what is left over is picked up by the next run, and is still
+ * shown as it stands in the meantime. One record failing never stops the
+ * others.
+ */
+const KEPT_UPKEEP_TIME_MS = 7 * 60 * 1000;
+
+export const refreshChannel3Kept = functions
+  .runWith({ memory: '512MB', timeoutSeconds: 540 })
+  .pubsub.schedule('0 */4 * * *')
+  .timeZone('America/Chicago')
+  .onRun(async () => {
+    const apiKey = process.env.CHANNEL3_API_KEY || '';
+    if (!apiKey) {
+      console.error('Channel3 kept searches: not configured (CHANNEL3_API_KEY in functions/.env).');
+      return;
+    }
+    const started = Date.now();
+    try {
+      const snap = await db.collection('channel3Kept').get();
+      const due = keptUpkeepOrder(
+        snap.docs.map(doc => ({ ref: doc.ref, kept: doc.data() as KeptSearch })),
+        started
+      );
+      const deps = {
+        search: async (body: Record<string, any>) => {
+          try {
+            const result = await channel3Search(apiKey, body);
+            return result && Array.isArray(result.products) ? (result.products as any[]) : null;
+          } catch {
+            return null;
+          }
+        },
+        product: (id: string) => channel3ProductById(apiKey, id).catch(() => null),
+        now: () => Date.now(),
+      };
+      let refreshed = 0;
+      let failed = 0;
+      let left = 0;
+      for (let i = 0; i < due.length; i += 3) {
+        if (Date.now() - started > KEPT_UPKEEP_TIME_MS) {
+          left = due.length - i;
+          break;
+        }
+        await Promise.all(
+          due.slice(i, i + 3).map(async ({ ref, kept }) => {
+            try {
+              const previous = kept as KeptSearch;
+              const next = await refreshKept(previous, previous.department, previous.query, deps, KEPT_UPKEEP_AFTER_MS);
+              if (next && next !== previous) {
+                await ref.set(next);
+                refreshed += 1;
+              } else if (!next) {
+                failed += 1;
+              }
+            } catch (error) {
+              failed += 1;
+              console.error(`Channel3 kept search "${kept?.query}" could not be kept up:`, error);
+            }
+          })
+        );
+      }
+      console.log(
+        `Channel3 kept searches: ${snap.size} kept, ${due.length} due, ${refreshed} refreshed, ${failed} failed, ${left} left for the next run`
+      );
+    } catch (error) {
+      // A failed run leaves the records as they were; they are still shown.
+      console.error('Channel3 kept searches: upkeep failed:', error);
     }
   });
 

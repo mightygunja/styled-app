@@ -38,7 +38,8 @@ export function useLivePieces(phrases: string[], focus: 'womens' | 'mens'): Reco
     const ask = async (round: number): Promise<void> => {
       const missing = wanted.filter(phrase => !(phrase in gathered));
       if (missing.length === 0 || round > ROUNDS) return;
-      const answer = await liveTrendPieces(missing, focus);
+      // The first request takes what the server already holds, at once.
+      const answer = await liveTrendPieces(missing, focus, { quick: round === 1 });
       if (cancelled) return;
       const before = Object.keys(gathered).length;
       Object.assign(gathered, answer);

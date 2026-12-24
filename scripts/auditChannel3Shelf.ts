@@ -52,8 +52,14 @@ import {
   shelfStale,
   KEPT_IDS_MAX_AGE_MS,
   KEPT_SIZE,
+  KEPT_SERVE_MAX_AGE_MS,
   KEPT_SNAPSHOT_MAX_AGE_MS,
+  KEPT_UPKEEP_AFTER_MS,
   KEPT_VERSION,
+  KEPT_WANTED_MS,
+  keptAskedDue,
+  keptServable,
+  keptUpkeepOrder,
   KeptSearch,
   keptDocId,
   keptFresh,
@@ -430,6 +436,40 @@ const shelfOf = (ids: string[], idsAt: number, productsAt: number, version: numb
   w = world({ search: false });
   check((await refreshKept(null, 'men', 'track jacket', w.deps)) === null, 'with the search budget spent and nothing kept, there is no answer (the page keeps its curated pieces)');
 
+  // A member's page never waits for a re-read of something it can show: the
+  // upkeep keeps the records fresh on a timer (a new member's first Home
+  // waited 23 seconds on 24 Dec 2026 while eighteen products per piece were
+  // re-read for her request).
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const at = keptFirst.productsAt;
+  check(keptServable(keptFirst, at + 1000) && keptServable(keptFirst, at + KEPT_SNAPSHOT_MAX_AGE_MS + HOUR) && !keptServable(keptFirst, at + KEPT_SERVE_MAX_AGE_MS + 1) && !keptServable(null, NOW) && !keptServable({ ...keptFirst, version: KEPT_VERSION - 1 }, at) && KEPT_SERVE_MAX_AGE_MS > KEPT_SNAPSHOT_MAX_AGE_MS, 'an aged kept search is still shown as it stands for a while; one that is missing, too old or from an older version is not');
+  check(KEPT_UPKEEP_AFTER_MS + 4 * HOUR + HOUR <= KEPT_SNAPSHOT_MAX_AGE_MS, 'the upkeep, every four hours, reaches a record before its twelve hours are up');
+  const keptAged = (hours: number, more: Partial<KeptSearch> = {}): KeptSearch => ({ ...keptFirst, idsAt: NOW - 2 * DAY, productsAt: NOW - hours * HOUR, ...more });
+  const records = [
+    { name: 'fresh', kept: keptAged(2) },
+    { name: 'seven hours', kept: keptAged(7) },
+    { name: 'a day, asked for yesterday', kept: keptAged(24, { idsAt: NOW - 25 * DAY, askedAt: NOW - DAY }) },
+    { name: 'nobody asks any more', kept: keptAged(30, { idsAt: NOW - 25 * DAY, askedAt: NOW - KEPT_WANTED_MS - HOUR }) },
+    { name: 'never asked, found long ago', kept: keptAged(40, { idsAt: NOW - KEPT_WANTED_MS - HOUR }) },
+    { name: 'older version', kept: keptAged(1, { version: KEPT_VERSION - 1 }) },
+    { name: 'nothing', kept: null },
+  ];
+  check(keptUpkeepOrder(records, NOW).map(r => r.name).join() === 'a day, asked for yesterday,seven hours,older version', 'the upkeep takes the records that have aged and are still wanted, the longest-waiting first, and leaves the rest alone');
+  w = world();
+  check((await refreshKept(keptAged(2), 'men', 'track jacket', { ...w.deps, now: () => NOW }, KEPT_UPKEEP_AFTER_MS)) !== null && w.log.searches.length + w.log.reads.length === 0, 'the upkeep leaves a record it has just done alone');
+  w = world();
+  let upkeepNow = NOW;
+  const sevenHours = keptAged(7, { askedAt: NOW - DAY });
+  const keptUp = await refreshKept(sevenHours, 'men', 'track jacket', { ...w.deps, now: () => upkeepNow++ }, KEPT_UPKEEP_AFTER_MS);
+  check(w.log.searches.length === 0 && w.log.reads.length === sevenHours.ids.length && !!keptUp && keptUp.productsAt >= NOW && keptUp.askedAt === sevenHours.askedAt && keptFresh(keptUp, NOW + HOUR), 'the upkeep re-reads a six-hour-old record by id - free - before any page finds it aged');
+  w = world();
+  upkeepNow = NOW;
+  const monthOld = keptAged(7, { idsAt: NOW - KEPT_IDS_MAX_AGE_MS - HOUR, askedAt: NOW - DAY });
+  const searchedAgain = await refreshKept(monthOld, 'men', 'track jacket', { ...w.deps, now: () => upkeepNow++ }, KEPT_UPKEEP_AFTER_MS);
+  check(w.log.searches.length === 1 && !!searchedAgain && searchedAgain.idsAt >= NOW && searchedAgain.askedAt === monthOld.askedAt && !('askedAt' in ((await refreshKept(null, 'men', 'track jacket', world().deps)) as KeptSearch)), 'searching a phrase again does not forget that it is wanted, and a new record carries no empty field');
+  check(keptAskedDue(keptAged(1), NOW) && keptAskedDue(keptAged(1, { askedAt: NOW - 25 * HOUR }), NOW) && !keptAskedDue(keptAged(1, { askedAt: NOW - HOUR }), NOW) && !keptAskedDue(null, NOW), '"somebody asked for this" is written at most once a day per phrase');
+
   console.log('# Wiring');
   // One tap on a starter-look piece goes to its store.
   const opener = read('src/services/openAtStore.ts');
@@ -455,13 +495,20 @@ const shelfOf = (ids: string[], idsAt: number, productsAt: number, version: numb
   const fn = read('functions/src/index.ts');
   const keptFn = fn.slice(fn.indexOf('export const searchChannel3Kept'), fn.indexOf('// ==================== PERSONAL TREND REPORT'));
   check(/if \(!department\) return \{ results: \{\}, pending: 0 \};/.test(keptFn) && /\.slice\(0, KEPT_QUERIES_PER_CALL\)/.test(keptFn) && /keptQuery\(q\)/.test(keptFn), 'the trend-pieces function answers nothing without a department, and cleans and caps what it is asked');
-  check(/if \(keptFresh\(kept, started\)\) results\[queries\[index\]\] = /.test(keptFn) && keptFn.indexOf('keptFresh(kept, started)') < keptFn.indexOf('refreshKept('), 'fresh pieces are answered before anything is refreshed');
+  check(/if \(keptServable\(kept, started\)\) \{\s*\n\s*results\[queries\[index\]\] = \(kept as KeptSearch\)\.products;/.test(keptFn) && keptFn.indexOf('keptServable(kept, started)') < keptFn.indexOf('refreshKept(') && !/keptFresh\(/.test(keptFn), 'pieces that can be shown are answered as they stand; a member never waits for a re-read of them');
+  check(/const counts = \(query: string\) => signedIn \|\| mayOpen\.has\(query\);/.test(keptFn) && /const toMark = asked\.filter\(index => counts\(queries\[index\]\)\);/.test(keptFn) && /batch\.update\(refs\[index\], \{ askedAt: started \}\)/.test(keptFn) && /await marked;\s*\n\s*return \{ results, department, pending \};/.test(keptFn), "a phrase stays in the upkeep only while someone who may cause its search keeps asking for it, and noting that can never fail an answer");
+  check(/if \(data\?\.quick === true && stale\.length > 0 && Object\.keys\(results\)\.length > 0\) \{\s*\n\s*await marked;\s*\n\s*return \{ results, department, pending: stale\.length \};/.test(keptFn) && keptFn.indexOf('data?.quick === true') < keptFn.indexOf('refreshKept('), "a page's first request is answered at once with what there is, and only when there is something to answer with");
+  const homePage = read('src/screens/HomeScreen.tsx');
+  const livePiecesHook = read('src/hooks/useLivePieces.ts');
+  check(/await liveTrendPieces\(missing, matchContext\?\.wardrobeFocus, \{ quick: round === 1 \}\);/.test(homePage) && /if \(Object\.keys\(found\)\.length > before\) await fillRails\(round \+ 1\);/.test(homePage) && /await liveTrendPieces\(missing, focus, \{ quick: round === 1 \}\);/.test(livePiecesHook) && /await ask\(round \+ 1\);/.test(livePiecesHook) && !/quick/.test(read('src/screens/ShopScreen.tsx')), 'only pages that ask again for what is missing take the quick first answer; the Shop, which asks once, does not');
+  const upkeepFn = keptFn.slice(keptFn.indexOf('export const refreshChannel3Kept'));
+  check(keptFn.indexOf('export const refreshChannel3Kept') > 0 && /\.pubsub\.schedule\('0 \*\/4 \* \* \*'\)/.test(upkeepFn) && /keptUpkeepOrder\(/.test(upkeepFn) && /refreshKept\(previous, previous\.department, previous\.query, deps, KEPT_UPKEEP_AFTER_MS\)/.test(upkeepFn) && /if \(Date\.now\(\) - started > KEPT_UPKEEP_TIME_MS\) \{/.test(upkeepFn) && /channel3Search\(apiKey, body\)/.test(upkeepFn), 'a timer keeps the kept searches fresh: every four hours, longest-waiting first, inside its time, through the one counted search function');
   check(/const signedIn = !!context\.auth;/.test(keptFn) && /if \(!signedIn && !mayOpen\.has\(String\(body\?\.query \|\| ''\)\)\) return null;/.test(keptFn) && /const mayOpen = new Set\(PUBLIC_PHRASES\[department\]\);/.test(keptFn), "a visitor without an account can cause a search only for the public pages' own phrases");
   const typedSearch = fn.slice(fn.indexOf('export const searchChannel3Products'), fn.indexOf('const channel3ProductMemory'));
   check(typedSearch.indexOf('if (!context.auth) return { products: [], department, hasMore: false, totalCount: 0 };') > typedSearch.indexOf('browseShelves(') && typedSearch.indexOf('if (!context.auth) return') < typedSearch.indexOf('channel3Search(apiKey, body)'), 'a typed (paid) search needs a signed-in member; the shelves, which cost nothing, do not');
   check(/if \(Date\.now\(\) - started > KEPT_TIME_ALLOWED_MS\) \{/.test(keptFn) && /channel3Search\(apiKey, body\)/.test(keptFn), 'refreshing stops when its time is up, and every search it makes goes through the one counted search function');
   const trendsPage = read('src/screens/TrendInsightsScreen.tsx');
-  check(/const allPieces = Array\.from\(new Set\(Array\.from\(piecesByTrend\.values\(\)\)\.flat\(\)\)\);/.test(trendsPage) && /await liveTrendPieces\(missing, profile\?\.wardrobeFocus\);/.test(trendsPage) && /scoreAndRankProducts\(found\[piece\] \|\| \[\], profile, closetItems, \{ trends: \[remix\.trend\] \}\)/.test(trendsPage), "the Trends page asks for every trend's pieces in one request, in the member's department, and ranks them against the member's profile and closet");
+  check(/const allPieces = Array\.from\(new Set\(Array\.from\(piecesByTrend\.values\(\)\)\.flat\(\)\)\);/.test(trendsPage) && /await liveTrendPieces\(missing, profile\?\.wardrobeFocus, \{ quick: round === 1 \}\);/.test(trendsPage) && /scoreAndRankProducts\(found\[piece\] \|\| \[\], profile, closetItems, \{ trends: \[remix\.trend\] \}\)/.test(trendsPage), "the Trends page asks for every trend's pieces in one request, in the member's department, and ranks them against the member's profile and closet");
   check(/const hasLivePieces = \(liveRails\.get\(trend\.id\)\?\.length \?\? 0\) > 0;\s*\n\s*const amazonFirst = !!gap && !hasLivePieces;/.test(trendsPage) && /onPress=\{\(\) => \(amazonFirst \? searchAmazon\(remix\) : browseTrend\(remix\)\)\}/.test(trendsPage), "a trend with real pieces leads with the Shop that shows them; Amazon leads only when there are none");
   check(/'Also on Amazon'/.test(trendsPage) && /onPress=\{\(\) => \(amazonFirst \? browseTrend\(remix\) : searchAmazon\(remix\)\)\}/.test(trendsPage), 'the Amazon search stays on every trend that names a missing piece, as the second choice');
   check(/if \(Object\.keys\(found\)\.length > before\) await fillRails\(round \+ 1\);/.test(trendsPage) && /const missing = allPieces\.filter\(piece => !\(piece in found\)\);/.test(trendsPage), 'pieces the server had not reached are asked for again, while each answer brings something new');

@@ -812,7 +812,8 @@ class Channel3Adapter implements AffiliateNetworkAdapter {
   async trendPieces(
     pieces: string[],
     wardrobeFocus: ProductSearchFilters['wardrobeFocus'],
-    waitMs: number
+    waitMs: number,
+    quick: boolean = false
   ): Promise<Record<string, Product[]>> {
     const out: Record<string, Product[]> = {};
     const departments = departmentsFor(wardrobeFocus);
@@ -827,7 +828,12 @@ class Channel3Adapter implements AffiliateNetworkAdapter {
           const waitedEnough = new Promise<null>(resolve => {
             timer = setTimeout(() => resolve(null), waitMs);
           });
-          const result = await Promise.race([searchChannel3KeptFn({ department, queries }), waitedEnough]);
+          // `quick`: the server answers with what it already holds and does
+          // not make this request wait for pieces it has still to fetch.
+          const result = await Promise.race([
+            searchChannel3KeptFn({ department, queries, ...(quick ? { quick: true } : {}) }),
+            waitedEnough,
+          ]);
           if (timer) clearTimeout(timer);
           const results = ((result as any)?.data?.results || {}) as Record<string, RawChannel3Listing[]>;
           const accepted: Record<string, Product[]> = {};
@@ -1205,14 +1211,22 @@ export function liveProductsStillComing(waitMs: number): Promise<boolean> {
  * provider in use. `waitMs` is how long the caller is willing to hold: a
  * trend page fills its rails in after it has drawn, so it can wait far
  * longer than a search can.
+ *
+ * `{ quick: true }` is for a page that asks more than once: its first
+ * request gets what the server already holds, at once, instead of waiting
+ * for pieces the stores have still to be asked about; the page then asks
+ * again for whatever is missing. A page that asks only once must not use
+ * it, or the missing pieces are never fetched for it.
  */
 export function liveTrendPieces(
   pieces: string[],
   wardrobeFocus: ProductSearchFilters['wardrobeFocus'],
-  waitMs: number = 25000
+  wait: number | { waitMs?: number; quick?: boolean } = 25000
 ): Promise<Record<string, Product[]>> {
   if (effectiveProvider() !== 'starter') return Promise.resolve({});
-  return channel3Adapter.trendPieces(pieces, wardrobeFocus, waitMs);
+  const waitMs = typeof wait === 'number' ? wait : wait.waitMs ?? 25000;
+  const quick = typeof wait === 'number' ? false : !!wait.quick;
+  return channel3Adapter.trendPieces(pieces, wardrobeFocus, waitMs, quick);
 }
 
 const adapters: Record<MarketplaceProvider, AffiliateNetworkAdapter> = {

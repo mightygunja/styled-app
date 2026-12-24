@@ -537,11 +537,31 @@ export function shelfRows(shelves: Shelf[], limit: number): Channel3Row[] {
  * The rail shows a photo, a name and a store - never a price - and the
  * product page re-reads the product when it is opened, so a snapshot may be
  * up to twelve hours old here.
+ *
+ * Who does the re-reading. It used to be whoever opened the page: the
+ * member's own request re-read every aged piece, eighteen products each,
+ * before it answered. With few visits a day every record had aged by the
+ * next one, so nearly every visit paid - seven seconds at the median, up to
+ * thirty-five, and a new member's first Home waited twenty-three (24 Dec
+ * 2026). Now a timer keeps the records fresh (keptUpkeepOrder, run by
+ * refreshChannel3Kept) and a visit only reads them. Should the timer fall
+ * behind, an aged record is still shown as it stands for a while
+ * (keptServable) - a snapshot a day old beats a page with no real pieces -
+ * and only a record that is missing or older than that is fetched while the
+ * member waits.
  */
 export const KEPT_VERSION = 1;
 export const KEPT_SIZE = 18;
 export const KEPT_IDS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const KEPT_SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+/** How old a snapshot may be and still be shown as it stands, when the upkeep has not reached it. */
+export const KEPT_SERVE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+/** The upkeep re-reads a snapshot once it is this old - well inside the twelve hours. */
+export const KEPT_UPKEEP_AFTER_MS = 6 * 60 * 60 * 1000;
+/** A phrase nobody has asked for in this long is left to age out; the upkeep stops spending calls on it. */
+export const KEPT_WANTED_MS = 21 * 24 * 60 * 60 * 1000;
+/** "Somebody asked for this" is written at most this often per record. */
+export const KEPT_ASKED_GAP_MS = 24 * 60 * 60 * 1000;
 /** Fewer than this from the named retailers and the search is widened to every store. */
 export const KEPT_THIN = 6;
 
@@ -553,6 +573,8 @@ export interface KeptSearch {
   products: Channel3Row[];
   productsAt: number;
   version: number;
+  /** When a page last asked for this phrase (to the day). Absent on records written before the upkeep existed. */
+  askedAt?: number;
 }
 
 /** A phrase as it is searched and stored: lower case, plain characters, at most 60 long. Null when nothing usable is left. */
@@ -575,23 +597,62 @@ export const keptDocId = (department: Channel3Department, query: string) =>
  * "nothing found for this phrase" is worth remembering too, or every visit
  * would pay to learn it again.
  */
-export function keptFresh(kept: KeptSearch | null | undefined, now: number): boolean {
-  return !!kept && kept.version === KEPT_VERSION && Array.isArray(kept.products) && now - kept.productsAt < KEPT_SNAPSHOT_MAX_AGE_MS;
+export function keptFresh(
+  kept: KeptSearch | null | undefined,
+  now: number,
+  freshFor: number = KEPT_SNAPSHOT_MAX_AGE_MS
+): boolean {
+  return !!kept && kept.version === KEPT_VERSION && Array.isArray(kept.products) && now - kept.productsAt < freshFor;
+}
+
+/**
+ * Whether a kept search can be shown as it stands: fresh, or aged but not
+ * yet too old to show. This is what a member's request goes by - it never
+ * waits for a re-read of something it can already show.
+ */
+export function keptServable(kept: KeptSearch | null | undefined, now: number): boolean {
+  return keptFresh(kept, now, KEPT_SERVE_MAX_AGE_MS);
+}
+
+/** Whether "somebody asked for this" is due to be written again. */
+export function keptAskedDue(kept: KeptSearch | null | undefined, now: number): boolean {
+  return !!kept && now - (Number(kept.askedAt) || 0) >= KEPT_ASKED_GAP_MS;
+}
+
+/**
+ * The records the upkeep should bring up to date now, the longest-waiting
+ * first: those somebody has asked for lately (or, for a record that has
+ * never been marked, that were found lately) whose snapshot has aged past
+ * KEPT_UPKEEP_AFTER_MS or was written by an older version. Everything else
+ * is left alone and costs nothing.
+ */
+export function keptUpkeepOrder<T extends { kept: KeptSearch | null | undefined }>(records: T[], now: number): T[] {
+  return records
+    .filter(({ kept }) => {
+      if (!kept || !kept.department || !kept.query) return false;
+      const wantedAt = Number(kept.askedAt) || Number(kept.idsAt) || 0;
+      if (now - wantedAt >= KEPT_WANTED_MS) return false;
+      return !keptFresh(kept, now, KEPT_UPKEEP_AFTER_MS);
+    })
+    .sort((a, b) => (Number(a.kept?.productsAt) || 0) - (Number(b.kept?.productsAt) || 0));
 }
 
 /**
  * Brings one kept search up to date. Returns `previous` when it is still
  * fresh, a new record when it was refreshed, and null when it could not be
- * (no search answered and nothing kept).
+ * (no search answered and nothing kept). `freshFor` is how old a snapshot
+ * may be and be left alone: twelve hours for a page's own request, less for
+ * the upkeep, which works ahead of that.
  */
 export async function refreshKept(
   previous: KeptSearch | null,
   department: Channel3Department,
   query: string,
-  deps: ShelfDeps
+  deps: ShelfDeps,
+  freshFor: number = KEPT_SNAPSHOT_MAX_AGE_MS
 ): Promise<KeptSearch | null> {
   const now = deps.now();
-  if (previous && keptFresh(previous, now)) return previous;
+  if (previous && keptFresh(previous, now, freshFor)) return previous;
 
   const reread = async (ids: string[]) =>
     (
@@ -625,7 +686,17 @@ export async function refreshKept(
     const rows = [...named, ...(wider || [])].filter(row => (seen.has(row.id) ? false : (seen.add(row.id), true)));
     const kept = payingFirst(rows).slice(0, KEPT_SIZE);
     const at = deps.now();
-    return { department, query, ids: kept.map(r => r.id.replace(/^c3-/, '')), idsAt: at, products: kept, productsAt: at, version: KEPT_VERSION };
+    return {
+      department,
+      query,
+      ids: kept.map(r => r.id.replace(/^c3-/, '')),
+      idsAt: at,
+      products: kept,
+      productsAt: at,
+      version: KEPT_VERSION,
+      // Searching again does not forget that the phrase is wanted.
+      ...(previous && previous.askedAt ? { askedAt: previous.askedAt } : {}),
+    };
   }
 
   // No search available. Ids already kept are still good ids: re-read them.

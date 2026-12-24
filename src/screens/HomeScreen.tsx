@@ -339,7 +339,8 @@ export default function HomeScreen() {
       const fillRails = async (round: number): Promise<void> => {
         const missing = allPieces.filter(piece => !(piece in found));
         if (missing.length === 0 || round > LIVE_RAIL_ROUNDS) return;
-        const answer = await liveTrendPieces(missing, matchContext?.wardrobeFocus);
+        // The first request takes what the server already holds, at once.
+        const answer = await liveTrendPieces(missing, matchContext?.wardrobeFocus, { quick: round === 1 });
         if (loadIdRef.current !== loadId) return;
         const before = Object.keys(found).length;
         Object.assign(found, answer);
