@@ -23,6 +23,7 @@ import {
 import * as Crypto from 'expo-crypto';
 import { auth } from '../config/firebase';
 import { recordSession } from '../services/presenceService';
+import { beginFirstVisit } from '../services/firstVisitService';
 import { invalidateUserDataCaches } from '../services/firestore';
 import { authErrorMessage, appleErrorMessage } from '../utils/authErrors';
 
@@ -164,6 +165,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // One presence write per session, so Admin > Members can tell a
       // returning member from one who signed up and left.
       if (user) recordSession(user.uid);
+      // A new account's first-visit trail (firstVisitTrail.ts); nothing for anyone else.
+      beginFirstVisit(user);
     });
 
     return unsubscribe;

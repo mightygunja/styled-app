@@ -48,6 +48,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { markFirst, markFirstFromSignal } from '../services/firstVisitService';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radius, shadow } from '../theme/designSystem';
@@ -161,6 +162,10 @@ const signalListeners = new Set<SignalListener>();
  * from anywhere, and it can never throw into the caller.
  */
 export function tourSignal(name: TourSignal | `at:${string}`): void {
+  // The same reports make a new member's first-visit trail (firstVisitTrail.ts):
+  // which screens they reached and what they did there. Does nothing for an
+  // account past its first two weeks, and cannot throw.
+  markFirstFromSignal(name);
   signalListeners.forEach(listener => {
     try {
       listener(name);
@@ -299,6 +304,8 @@ export function TourProvider({
   }, [canRun, setIndex]);
 
   const end = useCallback(() => {
+    // Closed before its last step (first-visit trail).
+    if (indexRef.current >= 0) markFirst('guide_closed');
     setIndex(-1);
     markDone(uid);
   }, [uid, setIndex]);
@@ -311,6 +318,8 @@ export function TourProvider({
         return;
       }
       if (next < 0 || next >= TOUR_STEPS.length) {
+        // Walked through to the end (first-visit trail).
+        if (next >= TOUR_STEPS.length) markFirst('guide_finished');
         setIndex(-1);
         markDone(uid);
         return;
@@ -319,6 +328,13 @@ export function TourProvider({
     },
     [canRun, setIndex, uid]
   );
+
+  // Each step the guide shows goes on the member's first-visit trail, so
+  // the admin page can say how far it got with them.
+  useEffect(() => {
+    const step = TOUR_STEPS[index];
+    if (step) markFirst(`guide_step_${step.id}`);
+  }, [index]);
 
   const advance = useCallback(() => {
     const current = indexRef.current;

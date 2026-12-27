@@ -22,7 +22,7 @@
  * engine does not consume.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Button from '../components/Button';
 import { useAuth } from '../contexts/AuthContext';
 import { markTourPending } from '../tour/Tour';
+import { markFirst } from '../services/firstVisitService';
 import { getCurrentUserId } from '../services/api';
 import { styleProfileService } from '../services/firestore';
 import {
@@ -166,6 +167,13 @@ export default function OnboardingScreen() {
   const [nevers, setNevers] = useState<string[]>([]);
   const [finishing, setFinishing] = useState(false);
 
+  // Each question reached goes on a new member's first-visit trail
+  // (firstVisitTrail.ts): which one they stopped at is the thing nobody
+  // could see. Only that it was reached - never the answer.
+  useEffect(() => {
+    markFirst(`survey_${step}`);
+  }, [step]);
+
   // The save fires on entering the reveal so it is usually done before the
   // CTA is tapped; the CTA awaits it so a slow write cannot lose the answers.
   const savePromise = useRef<Promise<void> | null>(null);
@@ -213,6 +221,7 @@ export default function OnboardingScreen() {
         }
       : answers;
     await styleProfileService.saveStyleProfile(userId, merged);
+    markFirst('survey_saved');
   };
 
   const startSave = () => {

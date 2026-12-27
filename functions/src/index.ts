@@ -4643,6 +4643,11 @@ function requireAdmin(context: functions.https.CallableContext): string {
  * Auth's lastRefreshTime is included because it moves whenever a signed-in
  * app refreshes its token - a better "last opened" signal than
  * lastSignInTime, which only moves on a fresh sign-in.
+ *
+ * Also the first-visit trail the client writes for an account's first two
+ * weeks (src/services/firstVisitTrail.ts): the first time each screen and
+ * each step of setting up was reached, and the screen last in front. Passed
+ * through as times; the page works out what they mean.
  */
 export const getMemberActivity = functions
   .runWith({ memory: '512MB', timeoutSeconds: 120, enforceAppCheck: false })
@@ -4684,6 +4689,13 @@ export const getMemberActivity = functions
             ...COUNTED.map(c => countFor(c, user.uid)),
           ]);
           const styleProfile = userDoc.styleProfile || userDoc.styleDNA || null;
+          const firstSteps: Record<string, number> = {};
+          if (userDoc.firstSteps && typeof userDoc.firstSteps === 'object') {
+            Object.entries(userDoc.firstSteps as Record<string, any>).forEach(([key, value]) => {
+              const at = toMs(value);
+              if (at !== null) firstSteps[key] = at;
+            });
+          }
           return {
             uid: user.uid,
             email: user.email || null,
@@ -4696,6 +4708,9 @@ export const getMemberActivity = functions
             lastActiveAt: toMs(userDoc.lastActiveAt),
             lastPlatform: userDoc.lastPlatform || null,
             lastAppVersion: userDoc.lastAppVersion || null,
+            firstSteps,
+            lastScreen: typeof userDoc.lastScreen === 'string' ? userDoc.lastScreen : null,
+            lastScreenAt: toMs(userDoc.lastScreenAt),
             surveyDone: !!styleProfile,
             wardrobeFocus: styleProfile?.wardrobeFocus || null,
             counts: Object.fromEntries(COUNTED.map((c, idx) => [c, counts[idx]])),

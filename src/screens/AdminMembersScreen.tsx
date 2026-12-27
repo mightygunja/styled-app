@@ -6,6 +6,12 @@
  *
  * Read-only. Data comes from getMemberActivity (admin-gated server-side);
  * nothing here can change an account.
+ *
+ * For a new member it also shows their first-visit trail
+ * (services/firstVisitTrail.ts): how far they got, how the guide went, the
+ * screen they were last on, and every step in the order it first happened.
+ * The counts say what a member ended up with; the trail says where they
+ * stopped.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -15,6 +21,17 @@ import { Ionicons } from '@expo/vector-icons';
 import BackButton from '../components/BackButton';
 import Button from '../components/Button';
 import { adminService, MemberActivity, MemberActivityReport } from '../services/adminService';
+import {
+  STAGES,
+  furthestStage,
+  guideOutcome,
+  saveFailures,
+  screenName,
+  sinceJoiningLabel,
+  stageCounts,
+  trailOf,
+} from '../services/firstVisitTrail';
+import { TOUR_STEPS } from '../tour/tourSteps';
 import { colors, fonts, type as textType, spacing, radius } from '../theme/designSystem';
 
 type Filter = 'all' | 'never-returned' | 'with-closet';
@@ -44,6 +61,13 @@ function providerLabel(provider: string): string {
 function n(value: number | null): string {
   return value === null ? '?' : String(value);
 }
+
+function fmtDateTime(ms: number | null | undefined): string {
+  if (!ms) return '—';
+  return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+const GUIDE_STEP_IDS = TOUR_STEPS.map(step => step.id);
 
 export default function AdminMembersScreen() {
   const [report, setReport] = useState<MemberActivityReport | null>(null);
@@ -123,6 +147,8 @@ export default function AdminMembersScreen() {
               do not write). Counts marked ? could not be read.
             </Text>
 
+            <FirstVisits members={report.members} />
+
             <View style={styles.filters}>
               {([
                 ['all', 'All'],
@@ -164,6 +190,87 @@ function Tile({ value, label }: { value: number; label: string }) {
   );
 }
 
+/** Of the new members with a trail, how many reached each stage of getting started. */
+function FirstVisits({ members }: { members: MemberActivity[] }) {
+  const { tracked, counts } = stageCounts(members);
+  return (
+    <View style={styles.funnel}>
+      <Text style={styles.trailHead}>FIRST VISITS</Text>
+      {tracked === 0 ? (
+        <Text style={styles.trailLine}>
+          No first-visit trails yet. They are recorded for an account's first two weeks, starting with
+          members who join on the web from now on; iPhone members need an app version newer than 1.1.2.
+        </Text>
+      ) : (
+        <>
+          <Text style={styles.trailLine}>
+            Of the {tracked} new {tracked === 1 ? 'member' : 'members'} with a trail, how many got to each stage:
+          </Text>
+          {STAGES.map((stage, index) => (
+            <View key={stage.id} style={styles.funnelRow}>
+              <Text style={styles.funnelCount}>{counts[index]}</Text>
+              <Text style={styles.funnelLabel}>{stage.label}</Text>
+            </View>
+          ))}
+        </>
+      )}
+    </View>
+  );
+}
+
+/** One member's first visit: where they got to, how the guide went, and every step in order. */
+function FirstVisitTrail({ member: m }: { member: MemberActivity }) {
+  const [open, setOpen] = useState(false);
+  const trail = trailOf(m.firstSteps, m.createdAt);
+  if (trail.length === 0) return null;
+  const furthest = furthestStage(m.firstSteps);
+  const guide = guideOutcome(m.firstSteps, GUIDE_STEP_IDS);
+  const failures = saveFailures(m.firstSteps);
+  const last = trail[trail.length - 1];
+  const guideLine = !guide.shown
+    ? 'not shown'
+    : guide.ended === 'finished'
+    ? `finished (all ${guide.of} steps)`
+    : `${guide.ended === 'closed' ? 'closed early' : 'left part-way'} at step ${guide.reached} of ${guide.of} ("${TOUR_STEPS.find(step => step.id === guide.lastStep)?.title ?? guide.lastStep}")`;
+  return (
+    <View style={styles.trail}>
+      <Text style={styles.trailHead}>FIRST VISIT</Text>
+      {furthest >= 0 && (
+        <Text style={styles.trailLine}>
+          Got as far as: <Text style={styles.trailStrong}>{STAGES[furthest].label}</Text>
+          {furthest < STAGES.length - 1 ? ` · never: ${STAGES[furthest + 1].label}` : ''}
+        </Text>
+      )}
+      <Text style={styles.trailLine}>Guide: {guideLine}</Text>
+      {failures.length > 0 && (
+        <Text style={[styles.trailLine, styles.trailWarn]}>Saving a piece failed ({failures.join(', ')})</Text>
+      )}
+      <Text style={styles.trailLine}>
+        Last new step: {last.label} {sinceJoiningLabel(last.sinceJoining)}
+      </Text>
+      {!!m.lastScreen && (
+        <Text style={styles.trailLine}>
+          Last screen open: {screenName(m.lastScreen)} · {fmtDateTime(m.lastScreenAt)}
+        </Text>
+      )}
+      <TouchableOpacity
+        accessibilityRole="button"
+        onPress={() => setOpen(!open)}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <Text style={styles.trailToggle}>{open ? 'Hide the steps' : `Show all ${trail.length} steps, in order`}</Text>
+      </TouchableOpacity>
+      {open &&
+        trail.map(entry => (
+          <View key={entry.key} style={styles.trailStep}>
+            <Text style={styles.trailWhen}>{sinceJoiningLabel(entry.sinceJoining)}</Text>
+            <Text style={styles.trailWhat}>{entry.label}</Text>
+          </View>
+        ))}
+    </View>
+  );
+}
+
 function MemberRow({ member: m }: { member: MemberActivity }) {
   const came = returned(m);
   const seen = lastSeen(m);
@@ -196,6 +303,7 @@ function MemberRow({ member: m }: { member: MemberActivity }) {
         <Stat label="Posts" value={n(m.counts.posts)} strong={(m.counts.posts || 0) > 0} />
         <Stat label="Survey" value={m.surveyDone ? 'done' : '—'} strong={m.surveyDone} />
       </View>
+      <FirstVisitTrail member={m} />
     </View>
   );
 }
@@ -269,6 +377,34 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.inkFaint },
   statValueStrong: { color: colors.ink },
   statLabel: { ...textType.eyebrow, fontSize: 8, marginTop: 2 },
+
+  funnel: {
+    marginTop: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.hair,
+    backgroundColor: colors.paper,
+    padding: spacing.md,
+  },
+  funnelRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 6 },
+  funnelCount: { fontFamily: fonts.serif, fontSize: 18, color: colors.ink, minWidth: 28, textAlign: 'right' },
+  funnelLabel: { ...textType.meta, fontSize: 13, color: colors.ink, flex: 1 },
+
+  trail: {
+    marginTop: 12,
+    borderRadius: radius.sm,
+    backgroundColor: colors.paper,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  trailHead: { ...textType.eyebrow, fontSize: 9, marginBottom: 4 },
+  trailLine: { ...textType.meta, fontSize: 12, lineHeight: 18, color: colors.inkMuted },
+  trailStrong: { fontFamily: fonts.sansSemiBold, color: colors.ink },
+  trailWarn: { color: colors.rust, fontFamily: fonts.sansSemiBold },
+  trailToggle: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.ink, textDecorationLine: 'underline', marginTop: 8 },
+  trailStep: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  trailWhen: { ...textType.meta, fontSize: 11, color: colors.inkFaint, minWidth: 58, textAlign: 'right' },
+  trailWhat: { ...textType.meta, fontSize: 12, color: colors.ink, flex: 1 },
 
   emptyBox: { borderRadius: radius.md, backgroundColor: colors.paper, padding: spacing.lg, marginTop: spacing.md },
   emptyTitle: { fontFamily: fonts.serif, fontSize: 20, color: colors.ink },

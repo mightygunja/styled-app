@@ -27,6 +27,7 @@ import { categoryOffered } from '../services/departmentFit';
 import { colors, radius, fonts } from '../theme/designSystem';
 import { ratingPrompt } from '../services/ratingPrompt';
 import { TourOverlay, TourTarget, tourRef, tourSignal } from '../tour/Tour';
+import { markFirst } from '../services/firstVisitService';
 
 const CATEGORIES = [
   { id: 'tops', label: 'Tops' },
@@ -134,6 +135,8 @@ export default function AddClosetItemScreen() {
     const result = await batch.save();
     // Pieces added: counted toward the rating prompt (ratingPolicy.ts).
     if (result.saved) ratingPrompt.goodMoment();
+    // On a new member's first-visit trail: a batch that did not all save.
+    if (result.left) markFirst('add_failed_batch');
     if (!result.left) {
       setSuccessMessage(result.total === 1 ? 'Item added to closet' : `${result.total} pieces added to closet`);
       setShowSuccess(true);
@@ -204,6 +207,8 @@ export default function AddClosetItemScreen() {
       // a photo that never uploaded is sent again, an upload that worked is
       // reused, and failed tagging is tried once more in the meantime.
       const failedAt: SaveStage = error instanceof ClosetSaveError ? error.stage : at;
+      // On a new member's first-visit trail: a save that failed, and at which step.
+      markFirst(`add_failed_${failedAt}`);
       if (failedAt === 'reading' || failedAt === 'upload') prep.current = null;
       else if (failedAt === 'tagging') prep.current?.retag();
     } finally {

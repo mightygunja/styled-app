@@ -30,6 +30,15 @@ export interface MemberActivity {
   lastActiveAt: number | null;
   lastPlatform: string | null;
   lastAppVersion: string | null;
+  /**
+   * The first-visit trail (firstVisitTrail.ts): step -> when it first
+   * happened. Empty for accounts older than the trail, on an app version
+   * without it, or from a server that does not send it yet.
+   */
+  firstSteps?: Record<string, number>;
+  /** The screen in front when the app was last heard from, inside the first two weeks. */
+  lastScreen?: string | null;
+  lastScreenAt?: number | null;
   surveyDone: boolean;
   wardrobeFocus: string | null;
   counts: Record<'closetItems' | 'outfits' | 'wishlistItems' | 'affiliateClicks' | 'posts', number | null>;

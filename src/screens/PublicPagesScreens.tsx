@@ -27,7 +27,7 @@ const CONTACT_EMAIL = 'support@thirtythreetrends.com';
 const EFFECTIVE_DATE = 'August 14, 2026';
 // The privacy policy is dated on its own: it was corrected (per-tap click
 // records, the affiliate networks actually in use) without the terms changing.
-const PRIVACY_EFFECTIVE_DATE = 'September 17, 2026';
+const PRIVACY_EFFECTIVE_DATE = 'December 24, 2026';
 
 function PublicPage({
   eyebrow,
@@ -178,6 +178,15 @@ export function PrivacyScreen() {
           recommended, and when you tapped. We use that to account for affiliate revenue and to
           measure whether recommendations are useful; you can see your own tap count under
           Account. It is not sold or shared, and it is deleted with your account.
+        </P>
+        <P>
+          Your first two weeks: after you create an account, the app notes the first time you
+          reach each screen and each step of getting set up - a question in the style survey, a
+          step of the guide, choosing a photo, saving a piece - and which screen you last had
+          open. It records that a step was reached and when, never what you typed or chose
+          there. We use it to find where getting started goes wrong for new members. It is kept
+          against your account, is not sold or shared, stops after two weeks, and is deleted with
+          your account.
         </P>
       </Section>
       <Section heading="How it's used">
