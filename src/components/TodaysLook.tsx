@@ -103,6 +103,10 @@ export default function TodaysLook({ closetKey }: Props) {
   const [curating, setCurating] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [occasion, setOccasion] = useState<OccasionType>('work');
+  // The occasion chosen right now, for work that finishes later: looks that
+  // were still being built when a pill was tapped must be painted for the
+  // pill that is lit, not for the one that was lit when the build began.
+  const occasionRef = useRef<OccasionType>('work');
   const [recommendations, setRecommendations] = useState<OutfitRecommendation[]>([]);
   const [lookIndex, setLookIndex] = useState(0);
   // Which garment's swap tray is open, and the member's per-look edits. Edits
@@ -227,7 +231,7 @@ export default function TodaysLook({ closetKey }: Props) {
             })
           );
         setStarterItems(rail.slice(0, 12));
-        showOccasion(occasionValue, []);
+        showOccasion(occasionRef.current, []);
         setLookIndex(0);
         fadeIn(fadeAnim, 300).start();
         return;
@@ -243,7 +247,7 @@ export default function TodaysLook({ closetKey }: Props) {
         profileSignature: profileKey,
       });
       poolsRef.current = loaded;
-      showOccasion(occasionValue, wearable);
+      showOccasion(occasionRef.current, wearable);
       setLookIndex(0);
 
       fadeIn(fadeAnim, 300).start();
@@ -269,10 +273,7 @@ export default function TodaysLook({ closetKey }: Props) {
             if (!copy || poolsRef.current !== loaded) return;
             loaded.copy[key] = copy;
             // Only repaint if the member is still looking at this tab.
-            setOccasion(current => {
-              if (current === (key as OccasionType)) showOccasion(current, items);
-              return current;
-            });
+            if (occasionRef.current === (key as OccasionType)) showOccasion(occasionRef.current, items);
           })
           .catch(() => undefined);
       });
@@ -318,6 +319,7 @@ export default function TodaysLook({ closetKey }: Props) {
   // Synchronous. No await, no network - the pools for every tab were built on
   // load, so this is a lookup and a setState.
   const handleOccasionPress = (value: OccasionType) => {
+    occasionRef.current = value;
     setOccasion(value);
     if (!poolsRef.current) {
       // Tapped mid-initial-load; the full load will paint the right tab.
