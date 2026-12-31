@@ -25,6 +25,8 @@ import { railPhrases, withRealPieces } from '../services/publicRealPieces';
 import { GuidePieceSet } from '../data/guidePieces';
 import PublicFooter from '../components/PublicFooter';
 import SiteLink from '../components/SiteLink';
+import BodyShapeCalculator from '../components/BodyShapeCalculator';
+import { BODY_SHAPES, BODY_SHAPE_ORDER } from '../utils/bodyShape';
 import { GUIDE_PIECES } from '../data/guidePieces';
 import { colors, fonts, type as textType, spacing, radius } from '../theme/designSystem';
 
@@ -373,6 +375,13 @@ export function GuideBodyTypesScreen() {
         lead), and <B>diamond</B> (fuller middle, narrow shoulders and hips). Nobody is a
         textbook case; you're looking for the nearest neighbour, not a diagnosis.
       </P>
+      <P>
+        Not sure which is nearest? The{' '}
+        <SiteLink screen="GuideBodyShapeCalculator" style={styles.inlineLink}>
+          free body shape calculator
+        </SiteLink>{' '}
+        works it out from four tape measurements.
+      </P>
       <H>One principle per shape</H>
       <LI>
         <B>Hourglass family:</B> honour the waist. Belted styles, wrap dresses, fitted knits.
@@ -405,6 +414,92 @@ export function GuideBodyTypesScreen() {
         part of the calf or the narrowest — changes a silhouette more than which silhouette you
         chose. If the advice above ever conflicts with what makes you stand taller in the
         mirror, the mirror wins.
+      </P>
+    </GuidePage>
+  );
+}
+
+export function GuideBodyShapeCalculatorScreen() {
+  return (
+    <GuidePage
+      route="GuideBodyShapeCalculator"
+      eyebrow="FREE TOOL"
+      title="Body shape calculator"
+      intro="Four tape measurements in, your nearest body shape out, with a few things to try when you get dressed. A shape is a rough styling shorthand for proportion, nothing more: many people sit between two, and every one of them is easy to dress well."
+    >
+      <H>How to measure</H>
+      <P>
+        Use a soft tape measure over light clothing or underwear, standing relaxed. Keep the
+        tape level and snug, not tight. Inches or centimetres both work: only the proportions
+        between the four numbers matter.
+      </P>
+      <LI>
+        <B>Shoulders:</B> around the widest part of your shoulders, over the tops of your arms.
+      </LI>
+      <LI>
+        <B>Bust or chest:</B> around the fullest part, tape level across the back.
+      </LI>
+      <LI>
+        <B>Waist:</B> around the narrowest part of your torso, usually just above the navel.
+      </LI>
+      <LI>
+        <B>Hips:</B> around the fullest part of your hips and seat, feet together.
+      </LI>
+
+      <H>Enter your measurements</H>
+      <BodyShapeCalculator />
+      <P>
+        Nothing you type here is stored or sent anywhere. The sum is done on your own device
+        and is gone when you leave the page.
+      </P>
+
+      <H>The eight shapes</H>
+      {BODY_SHAPE_ORDER.map(shape => (
+        <LI key={shape}>
+          <B>{BODY_SHAPES[shape].label}:</B> {BODY_SHAPES[shape].summary}
+        </LI>
+      ))}
+      <P>
+        Nobody is a textbook case. You are looking for the nearest neighbour, not a diagnosis.
+        For one dressing principle per shape, read{' '}
+        <SiteLink screen="GuideBodyTypes" style={styles.inlineLink}>
+          Dressing for your body type, without the shame
+        </SiteLink>
+        .
+      </P>
+
+      <H>How the calculator decides</H>
+      <P>
+        It compares the larger of your shoulders and bust with your hips, then looks at how
+        your waist sits against both. These cut-offs are the common convention among published
+        calculators and dressmaking guides. They are not a medical or scientific standard, and
+        they say nothing about health.
+      </P>
+      <LI>
+        <B>Hourglass:</B> upper body and hips within 5% of each other, and a waist at least 25%
+        smaller than both. If one leads by 5 to 10%, that is a top or bottom hourglass.
+      </LI>
+      <LI>
+        <B>Pear:</B> hips at least 5% larger than the upper body.
+      </LI>
+      <LI>
+        <B>Inverted triangle:</B> upper body at least 5% larger than the hips.
+      </LI>
+      <LI>
+        <B>Apple and diamond:</B> a waist within 5% of, or larger than, both the upper body and
+        the hips. Diamond when the waist is the largest measurement by 5% or more.
+      </LI>
+      <LI>
+        <B>Rectangle:</B> everything else, which means fairly even measurements all the way
+        down.
+      </LI>
+
+      <H>What to do with the answer</H>
+      <P>
+        Treat it as a starting point for trying things on. Fit matters more than category: a
+        garment that sits well on your shoulders and ends where you want it to will do more
+        than any shape rule. If the suggestions ever disagree with what makes you stand taller
+        in the mirror, the mirror wins.
       </P>
     </GuidePage>
   );
@@ -1145,6 +1240,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   bold: { fontFamily: fonts.sansMedium, color: colors.ink },
+  // A guide-to-guide link inside a paragraph (SiteLink: a real anchor on the web).
+  inlineLink: { fontFamily: fonts.sansMedium, color: colors.rust, textDecorationLine: 'underline' },
   li: {
     flexDirection: 'row',
     gap: 10,

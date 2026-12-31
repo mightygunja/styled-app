@@ -123,6 +123,7 @@ export type RootStackParamList = {
   GuideCostPerWear: undefined;
   GuideColorSeasons: undefined;
   GuideBodyTypes: undefined;
+  GuideBodyShapeCalculator: undefined;
   GuideWardrobeGaps: undefined;
   GuideWeddingGuest: undefined;
   GuideClosetOrganization: undefined;

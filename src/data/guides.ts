@@ -57,6 +57,14 @@ export const GUIDES: GuideMeta[] = [
       'The eight common body shapes, what actually flatters each one, and why the goal is proportion - not hiding. A guide free of rules that shame.',
   },
   {
+    route: 'GuideBodyShapeCalculator',
+    path: 'guides/body-shape-calculator',
+    label: 'Body shape calculator',
+    title: 'Body Shape Calculator: Find Your Body Type and How to Dress It',
+    description:
+      'A free body shape calculator: enter shoulder, bust, waist and hip measurements to find your nearest body type, with a short style guide for dressing it. Nothing is stored.',
+  },
+  {
     route: 'GuideWardrobeGaps',
     path: 'guides/wardrobe-gaps',
     label: 'Wardrobe gaps',
