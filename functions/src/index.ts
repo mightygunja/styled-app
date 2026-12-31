@@ -19,6 +19,8 @@ import {
   keptServable,
   keptUpkeepOrder,
   refreshKept,
+  isQuotaRefusal,
+  quotaSpentToday,
   channel3Filters,
   mapChannel3Product,
   refreshShelf,
@@ -3556,6 +3558,16 @@ function countChannel3Search(): void {
     .catch(error => console.error('Channel3: could not count a search', error));
 }
 
+/**
+ * When Channel3 last said the day's allowance was spent (ten thousand calls
+ * a day on our plan, every endpoint counted, starting again at midnight
+ * UTC). Kept per running copy of a function. The background refreshes go by
+ * it: once the allowance is spent they stop asking, and save nothing read
+ * while it was running out.
+ */
+let channel3QuotaRefusedAt = 0;
+const channel3QuotaSpent = () => quotaSpentToday(channel3QuotaRefusedAt, Date.now());
+
 /** One search (a credit). Throws when Channel3 answers with an error. */
 async function channel3Search(apiKey: string, body: Record<string, any>): Promise<any> {
   countChannel3Search();
@@ -3566,6 +3578,7 @@ async function channel3Search(apiKey: string, body: Record<string, any>): Promis
   });
   if (!response.ok) {
     const text = await response.text();
+    if (isQuotaRefusal(response.status, text)) channel3QuotaRefusedAt = Date.now();
     console.error('Channel3 search failed', response.status, text.slice(0, 300));
     throw new Error(`Channel3 search failed: ${response.status}`);
   }
@@ -3573,18 +3586,27 @@ async function channel3Search(apiKey: string, body: Record<string, any>): Promis
 }
 
 /**
- * One product by id. Free: Channel3 does not charge for this, and it is how
- * prices, stock and buy links are kept current. Null when the product has
- * gone or the call failed. Waits out one "slow down" answer.
+ * One product by id. No credit is charged for this, but it does count
+ * towards the daily allowance. It is how prices, stock and buy links are
+ * kept current. Null when the product has gone or the call failed. Waits
+ * out one "slow down" answer; "the day's allowance is spent" is not waited
+ * on, since asking again cannot help before midnight UTC.
  */
 async function channel3ProductById(apiKey: string, id: string): Promise<any | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await fetch(`${CHANNEL3_API}/products/${encodeURIComponent(id)}`, {
       headers: { 'x-api-key': apiKey },
     });
-    if (response.status === 429 && attempt === 0) {
-      await new Promise(resolve => setTimeout(resolve, 5000));
-      continue;
+    if (response.status === 429) {
+      const text = await response.text().catch(() => '');
+      if (isQuotaRefusal(response.status, text)) {
+        channel3QuotaRefusedAt = Date.now();
+        return null;
+      }
+      if (attempt === 0) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        continue;
+      }
     }
     if (!response.ok) return null;
     return (await response.json()) as any;
@@ -3624,6 +3646,7 @@ async function refreshChannel3ShelvesNow(): Promise<{ refreshed: number; kept: n
   if (!apiKey) throw new Error('Channel3 is not configured (CHANNEL3_API_KEY in functions/.env).');
   const deps = {
     search: async (body: Record<string, any>) => {
+      if (channel3QuotaSpent()) return null;
       try {
         const result = await channel3Search(apiKey, body);
         return result && Array.isArray(result.products) ? (result.products as any[]) : null;
@@ -3631,7 +3654,8 @@ async function refreshChannel3ShelvesNow(): Promise<{ refreshed: number; kept: n
         return null;
       }
     },
-    product: (id: string) => channel3ProductById(apiKey, id).catch(() => null),
+    product: (id: string) =>
+      channel3QuotaSpent() ? Promise.resolve(null) : channel3ProductById(apiKey, id).catch(() => null),
     now: () => Date.now(),
   };
   let refreshed = 0;
@@ -3673,7 +3697,9 @@ async function refreshEveryShelf(
         const snap = await shelfRef(department, category).get();
         const previous = snap.exists ? (snap.data() as Shelf) : null;
         const next = await refreshShelf(previous, department, category, deps);
-        if (next && next !== previous) {
+        // A shelf read while the day's allowance ran out is missing the
+        // products that were refused: the shelf as it stood is kept instead.
+        if (next && next !== previous && !channel3QuotaSpent()) {
           await shelfRef(department, category).set(next);
           shelfMemory.delete(shelfDocId(department, category));
           refreshed += 1;
@@ -4033,6 +4059,7 @@ export const refreshChannel3Kept = functions
       );
       const deps = {
         search: async (body: Record<string, any>) => {
+          if (channel3QuotaSpent()) return null;
           try {
             const result = await channel3Search(apiKey, body);
             return result && Array.isArray(result.products) ? (result.products as any[]) : null;
@@ -4040,14 +4067,23 @@ export const refreshChannel3Kept = functions
             return null;
           }
         },
-        product: (id: string) => channel3ProductById(apiKey, id).catch(() => null),
+        product: (id: string) =>
+          channel3QuotaSpent() ? Promise.resolve(null) : channel3ProductById(apiKey, id).catch(() => null),
         now: () => Date.now(),
       };
       let refreshed = 0;
       let failed = 0;
       let left = 0;
+      let spent = false;
       for (let i = 0; i < due.length; i += 3) {
         if (Date.now() - started > KEPT_UPKEEP_TIME_MS) {
+          left = due.length - i;
+          break;
+        }
+        // The day's allowance is spent: the rest wait for a later run, and
+        // are shown as they stand until then.
+        if (channel3QuotaSpent()) {
+          spent = true;
           left = due.length - i;
           break;
         }
@@ -4056,7 +4092,11 @@ export const refreshChannel3Kept = functions
             try {
               const previous = kept as KeptSearch;
               const next = await refreshKept(previous, previous.department, previous.query, deps, KEPT_UPKEEP_AFTER_MS);
-              if (next && next !== previous) {
+              if (channel3QuotaSpent()) {
+                // Read while the allowance ran out: some of its products were
+                // refused, so the record as it stood is kept, not this one.
+                failed += 1;
+              } else if (next && next !== previous) {
                 await ref.set(next);
                 refreshed += 1;
               } else if (!next) {
@@ -4070,7 +4110,8 @@ export const refreshChannel3Kept = functions
         );
       }
       console.log(
-        `Channel3 kept searches: ${snap.size} kept, ${due.length} due, ${refreshed} refreshed, ${failed} failed, ${left} left for the next run`
+        `Channel3 kept searches: ${snap.size} kept, ${due.length} due, ${refreshed} refreshed, ${failed} failed, ${left} left for the next run` +
+          (spent || channel3QuotaSpent() ? " (stopped: today's Channel3 allowance is spent)" : '')
       );
     } catch (error) {
       // A failed run leaves the records as they were; they are still shown.

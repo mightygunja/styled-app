@@ -556,10 +556,17 @@ export const KEPT_IDS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const KEPT_SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 /** How old a snapshot may be and still be shown as it stands, when the upkeep has not reached it. */
 export const KEPT_SERVE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
-/** The upkeep re-reads a snapshot once it is this old - well inside the twelve hours. */
-export const KEPT_UPKEEP_AFTER_MS = 6 * 60 * 60 * 1000;
+/**
+ * The upkeep re-reads a snapshot once it is this old: once a day. It was six
+ * hours, which came to some twelve thousand product reads a day against
+ * Channel3's allowance of ten thousand calls (every endpoint counted, reads
+ * included), so from 29 Dec 2026 every afternoon's calls were refused until
+ * midnight UTC. Twenty-two hours, not twenty-four, so the run a day later
+ * (the timer is every four hours, never to the second) finds the record due.
+ */
+export const KEPT_UPKEEP_AFTER_MS = 22 * 60 * 60 * 1000;
 /** A phrase nobody has asked for in this long is left to age out; the upkeep stops spending calls on it. */
-export const KEPT_WANTED_MS = 21 * 24 * 60 * 60 * 1000;
+export const KEPT_WANTED_MS = 14 * 24 * 60 * 60 * 1000;
 /** "Somebody asked for this" is written at most this often per record. */
 export const KEPT_ASKED_GAP_MS = 24 * 60 * 60 * 1000;
 /** Fewer than this from the named retailers and the search is widened to every store. */
@@ -587,6 +594,22 @@ export function keptQuery(raw: any): string | null {
     .slice(0, 60)
     .trim();
   return query.length >= 3 ? query : null;
+}
+
+// ---- Channel3's daily allowance ----
+
+/** Whether an answer from Channel3 says the day's allowance is spent (not just "slow down"). */
+export function isQuotaRefusal(status: number, body: string): boolean {
+  return status === 429 && /QUOTA_EXCEEDED|daily quota/i.test(body || '');
+}
+
+/**
+ * Whether a refusal seen at `refusedAt` still stands. The allowance starts
+ * again at midnight UTC, so a refusal holds for the rest of that UTC day.
+ */
+export function quotaSpentToday(refusedAt: number, now: number): boolean {
+  const day = 24 * 60 * 60 * 1000;
+  return refusedAt > 0 && Math.floor(refusedAt / day) === Math.floor(now / day);
 }
 
 export const keptDocId = (department: Channel3Department, query: string) =>

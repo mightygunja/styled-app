@@ -60,6 +60,8 @@ import {
   keptAskedDue,
   keptServable,
   keptUpkeepOrder,
+  isQuotaRefusal,
+  quotaSpentToday,
   KeptSearch,
   keptDocId,
   keptFresh,
@@ -444,28 +446,33 @@ const shelfOf = (ids: string[], idsAt: number, productsAt: number, version: numb
   const DAY = 24 * HOUR;
   const at = keptFirst.productsAt;
   check(keptServable(keptFirst, at + 1000) && keptServable(keptFirst, at + KEPT_SNAPSHOT_MAX_AGE_MS + HOUR) && !keptServable(keptFirst, at + KEPT_SERVE_MAX_AGE_MS + 1) && !keptServable(null, NOW) && !keptServable({ ...keptFirst, version: KEPT_VERSION - 1 }, at) && KEPT_SERVE_MAX_AGE_MS > KEPT_SNAPSHOT_MAX_AGE_MS, 'an aged kept search is still shown as it stands for a while; one that is missing, too old or from an older version is not');
-  check(KEPT_UPKEEP_AFTER_MS + 4 * HOUR + HOUR <= KEPT_SNAPSHOT_MAX_AGE_MS, 'the upkeep, every four hours, reaches a record before its twelve hours are up');
+  // Once a day, not every six hours: Channel3 allows ten thousand calls a
+  // day, reads included, and the six-hour upkeep alone asked for more (every
+  // afternoon's calls were refused from 29 Dec 2026).
+  check(KEPT_UPKEEP_AFTER_MS >= 20 * HOUR && KEPT_UPKEEP_AFTER_MS + 2 * HOUR <= DAY && KEPT_UPKEEP_AFTER_MS + 2 * 4 * HOUR + HOUR <= KEPT_SERVE_MAX_AGE_MS && KEPT_WANTED_MS <= 14 * DAY, 'the upkeep re-reads a record once a day - the run a day later finds it due - and has a missed run to spare before the record is too old to show');
   const keptAged = (hours: number, more: Partial<KeptSearch> = {}): KeptSearch => ({ ...keptFirst, idsAt: NOW - 2 * DAY, productsAt: NOW - hours * HOUR, ...more });
   const records = [
     { name: 'fresh', kept: keptAged(2) },
     { name: 'seven hours', kept: keptAged(7) },
+    { name: 'twenty-three hours', kept: keptAged(23) },
     { name: 'a day, asked for yesterday', kept: keptAged(24, { idsAt: NOW - 25 * DAY, askedAt: NOW - DAY }) },
     { name: 'nobody asks any more', kept: keptAged(30, { idsAt: NOW - 25 * DAY, askedAt: NOW - KEPT_WANTED_MS - HOUR }) },
     { name: 'never asked, found long ago', kept: keptAged(40, { idsAt: NOW - KEPT_WANTED_MS - HOUR }) },
     { name: 'older version', kept: keptAged(1, { version: KEPT_VERSION - 1 }) },
     { name: 'nothing', kept: null },
   ];
-  check(keptUpkeepOrder(records, NOW).map(r => r.name).join() === 'a day, asked for yesterday,seven hours,older version', 'the upkeep takes the records that have aged and are still wanted, the longest-waiting first, and leaves the rest alone');
+  check(keptUpkeepOrder(records, NOW).map(r => r.name).join() === 'a day, asked for yesterday,twenty-three hours,older version', 'the upkeep takes the records that have aged and are still wanted, the longest-waiting first, and leaves the rest alone');
   w = world();
   check((await refreshKept(keptAged(2), 'men', 'track jacket', { ...w.deps, now: () => NOW }, KEPT_UPKEEP_AFTER_MS)) !== null && w.log.searches.length + w.log.reads.length === 0, 'the upkeep leaves a record it has just done alone');
   w = world();
   let upkeepNow = NOW;
-  const sevenHours = keptAged(7, { askedAt: NOW - DAY });
+  check((await refreshKept(keptAged(7), 'men', 'track jacket', { ...world().deps, now: () => NOW }, KEPT_UPKEEP_AFTER_MS))?.productsAt === keptAged(7).productsAt, 'a record re-read seven hours ago is not re-read again the same day');
+  const sevenHours = keptAged(23, { askedAt: NOW - DAY });
   const keptUp = await refreshKept(sevenHours, 'men', 'track jacket', { ...w.deps, now: () => upkeepNow++ }, KEPT_UPKEEP_AFTER_MS);
-  check(w.log.searches.length === 0 && w.log.reads.length === sevenHours.ids.length && !!keptUp && keptUp.productsAt >= NOW && keptUp.askedAt === sevenHours.askedAt && keptFresh(keptUp, NOW + HOUR), 'the upkeep re-reads a six-hour-old record by id - free - before any page finds it aged');
+  check(w.log.searches.length === 0 && w.log.reads.length === sevenHours.ids.length && !!keptUp && keptUp.productsAt >= NOW && keptUp.askedAt === sevenHours.askedAt && keptFresh(keptUp, NOW + HOUR), 'the upkeep re-reads a day-old record by id - no credit - before it is too old to show');
   w = world();
   upkeepNow = NOW;
-  const monthOld = keptAged(7, { idsAt: NOW - KEPT_IDS_MAX_AGE_MS - HOUR, askedAt: NOW - DAY });
+  const monthOld = keptAged(23, { idsAt: NOW - KEPT_IDS_MAX_AGE_MS - HOUR, askedAt: NOW - DAY });
   const searchedAgain = await refreshKept(monthOld, 'men', 'track jacket', { ...w.deps, now: () => upkeepNow++ }, KEPT_UPKEEP_AFTER_MS);
   check(w.log.searches.length === 1 && !!searchedAgain && searchedAgain.idsAt >= NOW && searchedAgain.askedAt === monthOld.askedAt && !('askedAt' in ((await refreshKept(null, 'men', 'track jacket', world().deps)) as KeptSearch)), 'searching a phrase again does not forget that it is wanted, and a new record carries no empty field');
   check(keptAskedDue(keptAged(1), NOW) && keptAskedDue(keptAged(1, { askedAt: NOW - 25 * HOUR }), NOW) && !keptAskedDue(keptAged(1, { askedAt: NOW - HOUR }), NOW) && !keptAskedDue(null, NOW), '"somebody asked for this" is written at most once a day per phrase');
@@ -503,6 +510,19 @@ const shelfOf = (ids: string[], idsAt: number, productsAt: number, version: numb
   check(/await liveTrendPieces\(missing, matchContext\?\.wardrobeFocus, \{ quick: round === 1 \}\);/.test(homePage) && /if \(Object\.keys\(found\)\.length > before\) await fillRails\(round \+ 1\);/.test(homePage) && /await liveTrendPieces\(missing, focus, \{ quick: round === 1 \}\);/.test(livePiecesHook) && /await ask\(round \+ 1\);/.test(livePiecesHook) && !/quick/.test(read('src/screens/ShopScreen.tsx')), 'only pages that ask again for what is missing take the quick first answer; the Shop, which asks once, does not');
   const upkeepFn = keptFn.slice(keptFn.indexOf('export const refreshChannel3Kept'));
   check(keptFn.indexOf('export const refreshChannel3Kept') > 0 && /\.pubsub\.schedule\('0 \*\/4 \* \* \*'\)/.test(upkeepFn) && /keptUpkeepOrder\(/.test(upkeepFn) && /refreshKept\(previous, previous\.department, previous\.query, deps, KEPT_UPKEEP_AFTER_MS\)/.test(upkeepFn) && /if \(Date\.now\(\) - started > KEPT_UPKEEP_TIME_MS\) \{/.test(upkeepFn) && /channel3Search\(apiKey, body\)/.test(upkeepFn), 'a timer keeps the kept searches fresh: every four hours, longest-waiting first, inside its time, through the one counted search function');
+  // Channel3's daily allowance: once it is spent the background refreshes
+  // stop asking, and nothing read while it ran out is saved over a whole record.
+  const quotaBody = '{"detail": "Daily quota exceeded. Your quota will reset at midnight UTC.", "code": "QUOTA_EXCEEDED"}';
+  check(isQuotaRefusal(429, quotaBody) && !isQuotaRefusal(429, 'Too Many Requests') && !isQuotaRefusal(429, '') && !isQuotaRefusal(500, quotaBody) && !isQuotaRefusal(200, quotaBody), '"the day\'s allowance is spent" is told apart from "slow down" and from other errors');
+  const utcNoon = Date.UTC(2026, 11, 30, 12, 0, 0);
+  check(quotaSpentToday(utcNoon, utcNoon + 1000) && quotaSpentToday(utcNoon, Date.UTC(2026, 11, 30, 23, 59, 59)) && !quotaSpentToday(utcNoon, Date.UTC(2026, 11, 31, 0, 0, 1)) && !quotaSpentToday(0, utcNoon) && !quotaSpentToday(Date.UTC(2026, 11, 29, 23, 0, 0), utcNoon), 'a spent allowance holds until midnight UTC and no longer');
+  const searchFn = fn.slice(fn.indexOf('async function channel3Search('), fn.indexOf('async function channel3ProductById('));
+  const readFn = fn.slice(fn.indexOf('async function channel3ProductById('), fn.indexOf('// ---- Shelves: what the Shop browses'));
+  check(/if \(isQuotaRefusal\(response\.status, text\)\) channel3QuotaRefusedAt = Date\.now\(\);/.test(searchFn) && /if \(isQuotaRefusal\(response\.status, text\)\) \{\s*channel3QuotaRefusedAt = Date\.now\(\);\s*return null;/.test(readFn) && /if \(attempt === 0\) \{\s*await new Promise\(resolve => setTimeout\(resolve, 5000\)\);/.test(readFn), 'a search or a read that is refused for the day is noted, and a read does not wait five seconds to ask again');
+  const shelfRunFn = fn.slice(fn.indexOf('async function refreshChannel3ShelvesNow'), fn.indexOf('export const refreshChannel3Shelves ='));
+  const guarded = (source: string) => /if \(channel3QuotaSpent\(\)\) return null;/.test(source) && /channel3QuotaSpent\(\) \? Promise\.resolve\(null\) : channel3ProductById\(apiKey, id\)/.test(source);
+  check(guarded(shelfRunFn) && guarded(upkeepFn), 'with the allowance spent, neither background refresh sends Channel3 another call');
+  check(/if \(next && next !== previous && !channel3QuotaSpent\(\)\) \{/.test(shelfRunFn) && /if \(channel3QuotaSpent\(\)\) \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*failed \+= 1;\s*\} else if \(next && next !== previous\) \{\s*await ref\.set\(next\);/.test(upkeepFn) && /if \(channel3QuotaSpent\(\)\) \{\s*spent = true;\s*left = due\.length - i;\s*break;/.test(upkeepFn), 'a shelf or a kept search read while the allowance ran out is not saved over the whole one, and the upkeep stops there');
   check(/const signedIn = !!context\.auth;/.test(keptFn) && /if \(!signedIn && !mayOpen\.has\(String\(body\?\.query \|\| ''\)\)\) return null;/.test(keptFn) && /const mayOpen = new Set\(PUBLIC_PHRASES\[department\]\);/.test(keptFn), "a visitor without an account can cause a search only for the public pages' own phrases");
   const typedSearch = fn.slice(fn.indexOf('export const searchChannel3Products'), fn.indexOf('const channel3ProductMemory'));
   check(typedSearch.indexOf('if (!context.auth) return { products: [], department, hasMore: false, totalCount: 0 };') > typedSearch.indexOf('browseShelves(') && typedSearch.indexOf('if (!context.auth) return') < typedSearch.indexOf('channel3Search(apiKey, body)'), 'a typed (paid) search needs a signed-in member; the shelves, which cost nothing, do not');
